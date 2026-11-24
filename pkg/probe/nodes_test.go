@@ -94,18 +94,111 @@ func TestSubResourceList(t *testing.T) {
 
 // TestSubHeadroom: the pods slot is allocatable minus the pods that actually
 // want to run, because PodRequests never yields a "pods" key.
+// TestSubHeadroom is the table for the headroom subtraction: plain
+// allocatable-minus-requested, plus the pods slot corrected by the
+// active-pod count (requested never carries a "pods" key, so without
+// the correction headroom.pods would claim the whole allocatable).
 func TestSubHeadroom(t *testing.T) {
-	alloc := corev1.ResourceList{
-		corev1.ResourceCPU:  resource.MustParse("4"),
-		corev1.ResourcePods: resource.MustParse("110"),
+	cases := []struct {
+		name       string
+		alloc      corev1.ResourceList
+		req        corev1.ResourceList
+		activePods int
+		want       corev1.ResourceList
+	}{
+		{
+			name: "cpu and pods corrected",
+			alloc: corev1.ResourceList{
+				corev1.ResourceCPU:  resource.MustParse("4"),
+				corev1.ResourcePods: resource.MustParse("110"),
+			},
+			req:        corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")},
+			activePods: 3,
+			want: corev1.ResourceList{
+				corev1.ResourceCPU:  resource.MustParse("3"),
+				corev1.ResourcePods: resource.MustParse("107"),
+			},
+		},
+		{
+			name:       "nil lists yield empty headroom",
+			alloc:      nil,
+			req:        nil,
+			activePods: 0,
+			want:       corev1.ResourceList{},
+		},
+		{
+			name:       "no pods key stays absent",
+			alloc:      corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2")},
+			req:        nil,
+			activePods: 5,
+			want:       corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2")},
+		},
+		{
+			name: "requested key missing from allocatable is ignored",
+			alloc: corev1.ResourceList{
+				corev1.ResourceCPU: resource.MustParse("4"),
+			},
+			req: corev1.ResourceList{
+				corev1.ResourceName("nvidia.com/gpu"): resource.MustParse("1"),
+			},
+			activePods: 0,
+			want: corev1.ResourceList{
+				corev1.ResourceCPU: resource.MustParse("4"),
+			},
+		},
+		{
+			name: "active pods beat a requested pods key",
+			alloc: corev1.ResourceList{
+				corev1.ResourcePods: resource.MustParse("110"),
+			},
+			req:        corev1.ResourceList{corev1.ResourcePods: resource.MustParse("10")},
+			activePods: 3,
+			want: corev1.ResourceList{
+				corev1.ResourcePods: resource.MustParse("107"),
+			},
+		},
+		{
+			name: "active pods exceeding capacity go negative",
+			alloc: corev1.ResourceList{
+				corev1.ResourcePods: resource.MustParse("2"),
+			},
+			req:        nil,
+			activePods: 5,
+			want: corev1.ResourceList{
+				corev1.ResourcePods: resource.MustParse("-3"),
+			},
+		},
+		{
+			name: "nil requested subtracts nothing",
+			alloc: corev1.ResourceList{
+				corev1.ResourceCPU:  resource.MustParse("4"),
+				corev1.ResourcePods: resource.MustParse("10"),
+			},
+			req:        nil,
+			activePods: 2,
+			want: corev1.ResourceList{
+				corev1.ResourceCPU:  resource.MustParse("4"),
+				corev1.ResourcePods: resource.MustParse("8"),
+			},
+		},
 	}
-	req := corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")}
-	got := subHeadroom(alloc, req, 3)
-	if cpu := got[corev1.ResourceCPU]; cpu.Cmp(resource.MustParse("3")) != 0 {
-		t.Errorf("cpu headroom = %s, want 3", cpu.String())
-	}
-	if pods := got[corev1.ResourcePods]; pods.Cmp(resource.MustParse("107")) != 0 {
-		t.Errorf("pods headroom = %s, want 107", pods.String())
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := subHeadroom(tc.alloc, tc.req, tc.activePods)
+			if len(got) != len(tc.want) {
+				t.Fatalf("headroom = %v, want %v", got, tc.want)
+			}
+			for name, wantQty := range tc.want {
+				gotQty, ok := got[name]
+				if !ok {
+					t.Errorf("%s missing from headroom %v", name, got)
+					continue
+				}
+				if gotQty.Cmp(wantQty) != 0 {
+					t.Errorf("%s = %s, want %s", name, gotQty.String(), wantQty.String())
+				}
+			}
+		})
 	}
 }
 

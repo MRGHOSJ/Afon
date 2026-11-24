@@ -1,0 +1,56 @@
+# Deliberately broken copy of deploy/backend.yaml, used only by
+# scripts/e2e.sh (cp over deploy/backend.yaml, restore from the
+# snapshot the script takes at startup). Identical to the good file
+# except the readiness probe:
+# it targets closed port 1 with a 1s period and failureThreshold 1,
+# so the Deployment goes unready within seconds and the apply fails
+# its readiness wait -- never an image problem, never a pull.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  labels:
+    app: backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      containers:
+        - name: backend
+          image: afon-e2e/backend:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 1
+            periodSeconds: 1
+            timeoutSeconds: 1
+            failureThreshold: 1
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  labels:
+    app: backend
+spec:
+  selector:
+    app: backend
+  ports:
+    - port: 8080
+      targetPort: 8080

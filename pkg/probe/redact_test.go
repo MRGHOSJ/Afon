@@ -113,6 +113,13 @@ func TestMaskIPs(t *testing.T) {
 		{name: "timestamp is not an address", in: "12:34:56", want: "12:34:56"},
 		{name: "version string untouched", in: "v1.35.5+k3s1", want: "v1.35.5+k3s1"},
 		{name: "plain text", in: "no addresses here", want: "no addresses here"},
+		{name: "mac", in: "aa:bb:cc:dd:ee:ff", want: "redacted"},
+		{name: "mac upper case", in: "AA:BB:CC:DD:EE:FF", want: "redacted"},
+		{name: "mac in sentence", in: "iface mac aa:bb:cc:dd:ee:ff is up", want: "iface mac redacted is up"},
+		{name: "ipv6 and mac together", in: "at fe80::1 and aa:bb:cc:dd:ee:ff", want: "at redacted and redacted"},
+		{name: "partial mac untouched", in: "aa:bb:cc", want: "aa:bb:cc"},
+		{name: "hyphenated mac untouched", in: "aa-bb-cc-dd-ee-ff", want: "aa-bb-cc-dd-ee-ff"},
+		{name: "mac octets are not an ipv6", in: "veth pair 12:34:56:78:9a:bc", want: "veth pair redacted"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -1,0 +1,37 @@
+# frontend-backend: the realistic-app e2e flow (two image nodes, one
+# k8s-manifests node, auto-rollback on failure).
+#
+# image-ref never contacts a registry: it passes the ref through
+# verbatim and hashes it locally, so the images rendered below are
+# exactly the tags scripts/e2e.sh builds and `kind load docker-image`s.
+# Requires a cluster: afon plan/apply --driver k8s --context <yours>
+# (plan needs the target namespace to exist; apply creates it).
+apiVersion: afon.dev/flow/v1
+kind: Flow
+metadata:
+  name: frontend-backend
+spec:
+  target:
+    namespace: frontend-backend
+  nodes:
+    - id: frontend-image
+      type: image-ref
+      config:
+        ref: afon-e2e/frontend:dev
+    - id: backend-image
+      type: image-ref
+      config:
+        ref: afon-e2e/backend:dev
+    - id: manifests
+      type: k8s-manifests
+      config:
+        paths:
+          - deploy/*.yaml
+        images:
+          frontend: ${frontend-image.ref}
+          backend: ${backend-image.ref}
+    - id: apply
+      type: k8s-apply
+      config:
+        manifests: ${manifests.rendered}
+      onFailure: rollback

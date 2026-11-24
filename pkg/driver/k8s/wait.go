@@ -122,21 +122,26 @@ func readinessOf(o driver.Object) readinessRule {
 	}
 }
 
-// deploymentReady: observedGeneration caught up, Available=True, and
-// every updated replica is in place (spec.replicas defaults to 1, the
-// API server's own default).
+// deploymentReady: observedGeneration caught up AND the rollout has
+// actually replaced every replica — updated == total == available,
+// the same condition `kubectl rollout status` waits on. Checking only
+// "updated pods exist" would call a stuck surge ready: the new pod
+// never passes its probe while the old pod keeps the Available
+// condition True. spec.replicas defaults to 1 (the API server's own
+// default).
 func deploymentReady(obj map[string]any) (bool, string, error) {
 	observed := digInt(obj, "status", "observedGeneration")
 	generation := digInt(obj, "metadata", "generation")
 	desired := digInt(obj, "spec", "replicas")
 	if desired == 0 {
-		desired = 1 // API default when spec.replicas is unset
+		desired = 1
 	}
 	updated := digInt(obj, "status", "updatedReplicas")
-	available := conditionStatus(obj, "Available")
-	obs := fmt.Sprintf("observedGeneration=%d generation=%d available=%s replicas=%d updatedReplicas=%d",
-		observed, generation, available, desired, updated)
-	ready := observed >= generation && available == "True" && updated == desired
+	total := digInt(obj, "status", "replicas")
+	available := digInt(obj, "status", "availableReplicas")
+	obs := fmt.Sprintf("observedGeneration=%d generation=%d replicas=%d updatedReplicas=%d availableReplicas=%d",
+		observed, generation, total, updated, available)
+	ready := observed >= generation && updated == desired && total == updated && available == updated
 	return ready, obs, nil
 }
 

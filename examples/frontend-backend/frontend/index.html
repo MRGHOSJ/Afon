@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>afon e2e frontend</title>
+</head>
+<body>
+  <h1>AFON-E2E-FRONTEND</h1>
+  <p>Served by the frontend container. The backend is reached two ways:</p>
+  <ul>
+    <li>Browser: <code>GET /api/hello</code> (Ingress routes <code>/api</code> to the backend Service)</li>
+    <li>Server-side: <code>GET /frontend-info</code> (frontend fetches <code>$BACKEND_URL</code>)</li>
+  </ul>
+  <pre id="out">loading…</pre>
+  <script>
+    fetch('/frontend-info')
+      .then(r => r.text())
+      .then(t => { document.getElementById('out').textContent = t; })
+      .catch(e => { document.getElementById('out').textContent = 'error: ' + e; });
+  </script>
+</body>
+</html>

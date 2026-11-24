@@ -39,3 +39,10 @@ Thumbs.db
 generated.yaml
 
 demo
+
+# e2e run artifacts (scripts/e2e.sh) and locally built example binaries
+e2e-artifacts/
+examples/frontend-backend/frontend/frontend
+examples/frontend-backend/frontend/server
+examples/frontend-backend/backend/backend
+examples/frontend-backend/backend/server

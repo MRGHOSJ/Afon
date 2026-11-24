@@ -107,7 +107,14 @@ var ipv4Re = regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b`)
 // timestamps like 12:34:56 from being mistaken for addresses.
 var ipv6Re = regexp.MustCompile(`(?i)(?:\b(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}\b|\b[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*::(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*)?\b|\b::(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*)*\b)`)
 
+// macRe matches colon-separated MAC addresses (aa:bb:cc:dd:ee:ff).
+// Exactly six octets keeps timestamps (12:34:56) and IPv4/IPv6 -
+// both masked before this runs - from matching; hyphenated forms are
+// rare in cluster data and deliberately out of scope.
+var macRe = regexp.MustCompile(`(?i)\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b`)
+
 func maskIPs(s string) string {
 	s = ipv4Re.ReplaceAllString(s, "redacted")
-	return ipv6Re.ReplaceAllString(s, "redacted")
+	s = ipv6Re.ReplaceAllString(s, "redacted")
+	return macRe.ReplaceAllString(s, "redacted")
 }

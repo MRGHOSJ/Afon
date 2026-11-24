@@ -1,0 +1,55 @@
+# Backend Deployment + Service. The container image is a placeholder:
+# the flow's k8s-manifests node rewrites container "backend" to
+# ${backend-image.ref} at render time (see ../flow.yaml).
+#
+# The e2e breaks this file by copying ../../fixtures/backend-broken.yaml
+# over it (fast-failing readiness probe on a closed port), then restores
+# it from the snapshot scripts/e2e.sh takes at startup.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  labels:
+    app: backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      containers:
+        - name: backend
+          image: afon-e2e/backend:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 2
+            timeoutSeconds: 1
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  labels:
+    app: backend
+spec:
+  selector:
+    app: backend
+  ports:
+    - port: 8080
+      targetPort: 8080

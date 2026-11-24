@@ -1,0 +1,49 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: gofmt
+        run: test -z "$(gofmt -l .)"
+
+      - name: vet
+        run: go vet ./...
+
+      - name: build
+        run: go build ./...
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      # Unit tests. Budget for the whole job is 5 minutes (milestone
+      # exit criterion). Fallback if -race ./... ever exceeds it: split
+      # pkg/driver/k8s (slowest package: dynamic fake client + wait
+      # polling) into its own job. Never drop -race.
+      - name: unit tests
+        run: go test -race -count=1 -timeout 300s ./pkg/... ./cmd/...
+
+      # Fake-driver end-to-end suite: drives the built binary across
+      # processes (validate -> plan -> apply, cache + fake state must
+      # survive between invocations). No cluster, no docker.
+      - name: fake-driver e2e
+        run: go test -race -count=1 -timeout 300s ./tests/...

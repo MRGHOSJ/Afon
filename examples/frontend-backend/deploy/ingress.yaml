@@ -1,0 +1,28 @@
+# One Ingress, two routes: /api -> backend, everything else ->
+# frontend. ingressClassName nginx matches the vendored ingress-nginx
+# controller (its IngressClass is not marked default).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: app
+  labels:
+    app: afon-e2e
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: backend
+                port:
+                  number: 8080
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80

@@ -55,7 +55,9 @@ func (ImageRef) Validate(cfg any) error {
 // DeclaredOutputs implements NodeType.
 func (ImageRef) DeclaredOutputs() []string { return []string{"ref", "digest"} }
 
-// Run implements ActionType: digest = sha256("image-ref:" + ref).
+// Run implements ActionType: digest = sha256("image-ref:" + ref) — a
+// local content hash of the ref string for caching/substitution, never
+// a registry digest.
 func (ImageRef) Run(ctx context.Context, cfg any, in Inputs) (Outputs, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

@@ -16,7 +16,7 @@ Part-time pacing, about 12 weeks to a demoable project. Each phase ends with som
 
 - ✅ Cluster profile with structured section status
 - ✅ Text summary, `-o json`, `--full`, `--redact`, `-n`
-- ⬜ Table tests for pure functions: `subHeadroom`, `filterCapacity`, `allowMapKey`, flavor detection, IPv6 and MAC masking, `classify`
+- ✅ Table tests for pure functions: `subHeadroom`, `filterCapacity`, `allowMapKey`, flavor detection, IPv6 and MAC masking, `classify`
 - ⬜ Hardening runs: restricted service account, `-n does-not-exist`, pod list denied
 - ⬜ Second cluster type (kind), diffed against k3d
 - ⬜ Redacted profiles saved to `testdata/`
@@ -81,7 +81,7 @@ Part-time pacing, about 12 weeks to a demoable project. Each phase ends with som
 
 - ⬜ README split into **Implemented** and **Roadmap**, design-decisions section, honest comparison
 - ⬜ 2-3 minute terminal recording: inspect, plan, apply, broken deploy, automatic rollback
-- ⬜ End-to-end test on kind in CI
+- ✅ End-to-end test on kind in CI
 
 ## Stretch goals (pick by interest)
 

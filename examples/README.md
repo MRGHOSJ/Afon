@@ -1,6 +1,6 @@
 # Flow examples
 
-Five flows covering every registered node type. All external references are
+Six flows covering every registered node type. All external references are
 **placeholders** — swap `your-org`, `registry.example.com`, and
 `your-repo` for your own before applying. Nothing here pulls a real image
 or clones a real repository as written.
@@ -12,6 +12,14 @@ or clones a real repository as written.
 | [`manifests`](manifests) | Raw Kubernetes YAML | `k8s-manifests` → `k8s-apply` | yes |
 | [`pinned-image`](pinned-image) | Image substitution | `image-ref` → `k8s-manifests` → `k8s-apply` | yes |
 | [`git-build-deploy`](git-build-deploy) | Full git → build → deploy pipeline | `git-source` → `image-build` → `app-manifests` → `k8s-apply` | yes |
+| [`frontend-backend`](frontend-backend) | CI e2e example (real kind cluster) | `image-ref` → `k8s-manifests` → `k8s-apply` | yes (kind, vendored ingress-nginx) |
+
+Note on [`frontend-backend`](frontend-backend): it is the one example
+whose images are **not** placeholders — `scripts/e2e.sh` builds them
+locally and `kind load`s them into the cluster, and the Ingress
+controller is vendored from a pinned upstream release
+(`ingress-nginx.yaml`, see its header). It is excluded from the
+placeholder rule above because CI runs it for real.
 
 ## Try one
 

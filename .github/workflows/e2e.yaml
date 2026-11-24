@@ -1,0 +1,83 @@
+name: e2e
+
+# Real-cluster end to end: kind + the frontend/backend/Ingress example,
+# full lifecycle (plan -> apply -> break -> automatic rollback ->
+# history -> status -> convergence). Runs on main, nightly, and on
+# demand; PRs use ci.yaml (no cluster).
+#
+# Determinism / cost notes:
+# - "No ghcr/Docker Hub in the hot path" covers test application
+#   images: they are built here and `kind load docker-image`ed, never
+#   pulled by the cluster. Infra exceptions (unavoidable, not cached):
+#   kindest/node (Docker Hub) and the registry.k8s.io ingress-nginx
+#   images - pins live in scripts/e2e.sh and examples/frontend-backend/
+#   ingress-nginx.yaml.
+# - actions/cache on ~/.cache/trivy is intentionally omitted: nothing
+#   in this repo runs trivy yet (the trivy-scan node is Phase 5);
+#   revisit when it lands.
+# - kind and kubectl are version-pinned and checksum-verified; kubectl
+#   (v1.35.8) matches the pinned node image's k8s minor (1.35.8).
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 4 * * *" # nightly, off the hour
+  workflow_dispatch:
+
+# Queue, never cancel: two e2e runs must not fight over host ports
+# 80/443 by tearing each other's cluster down mid-run.
+concurrency:
+  group: e2e
+  cancel-in-progress: false
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: install kind (pinned)
+        run: |
+          curl -fsSL -o kind "https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64"
+          echo "aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d  kind" | sha256sum -c -
+          sudo install -m 0755 kind /usr/local/bin/kind
+          kind version
+
+      - name: install kubectl (pinned to the node image's k8s minor)
+        run: |
+          curl -fsSL -o kubectl "https://dl.k8s.io/release/v1.35.8/bin/linux/amd64/kubectl"
+          echo "874d5e72dbb819f43cff16bcd1e4f8bac5b7f2361fe1e55049b0a6c676fb0cbf  kubectl" | sha256sum -c -
+          sudo install -m 0755 kubectl /usr/local/bin/kubectl
+          kubectl version --client
+
+      # Owns cluster create/teardown, image build + kind load, the
+      # ingress install, and every lifecycle assertion. Writes logs and
+      # failure diagnostics to e2e-artifacts/ (trap on any exit).
+      - name: run e2e lifecycle
+        run: bash scripts/e2e.sh
+
+      # Belt-and-braces dump in case the script died before its own
+      # trap could run (e.g. killed). `get all` excludes Ingress, hence
+      # the explicit resource. Failure-only, per the milestone.
+      - name: collect failure artifacts
+        if: failure()
+        run: |
+          mkdir -p e2e-artifacts
+          kubectl get all,ingress -A -o yaml > e2e-artifacts/kubectl-get-all.yaml 2>/dev/null || true
+          kubectl describe nodes > e2e-artifacts/describe-nodes.txt 2>/dev/null || true
+          kubectl describe pods,deployments,services,ingress -n frontend-backend > e2e-artifacts/describe-app.txt 2>/dev/null || true
+          kubectl get events -A --sort-by=.lastTimestamp > e2e-artifacts/events.txt 2>/dev/null || true
+          kubectl get secrets -n frontend-backend -l afon.dev/release-flow -o yaml > e2e-artifacts/release-secrets.yaml 2>/dev/null || true
+
+      - name: upload artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-failure
+          path: e2e-artifacts/
+          if-no-files-found: warn

@@ -67,6 +67,28 @@ func notReadyDeployment(name string) *unstructured.Unstructured {
 	}}
 }
 
+// stuckDeployment: a surge rollout whose new pod never passes its
+// probe. updated==desired and the old pod keeps Available implicitly
+// (availableReplicas=1), but total=2 — old + unready new. This is the
+// shape that made the e2e broken-probe apply "succeed" when readiness
+// only checked updated pods + the Available condition.
+func stuckDeployment(name string) *unstructured.Unstructured {
+	return &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "apps/v1", "kind": "Deployment",
+		"metadata": map[string]any{"name": name, "namespace": testNS, "generation": int64(1)},
+		"spec":     map[string]any{"replicas": int64(1)},
+		"status": map[string]any{
+			"observedGeneration": int64(1),
+			"replicas":           int64(2),
+			"updatedReplicas":    int64(1),
+			"availableReplicas":  int64(1),
+			"conditions": []any{map[string]any{
+				"type": "Available", "status": "True",
+			}},
+		},
+	}}
+}
+
 func readyStatefulSet(name string) *unstructured.Unstructured {
 	return &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "apps/v1", "kind": "StatefulSet",
@@ -190,6 +212,25 @@ func TestWait_DeploymentTimeout(t *testing.T) {
 	}
 	if elapsed > 2*time.Second {
 		t.Errorf("returned after %v, want ~50ms with a fast poll interval", elapsed)
+	}
+}
+
+// TestWait_DeploymentStuckSurge: the e2e regression — an updated pod
+// exists and Available is still True (old pod serving), but the new
+// pod never becomes ready. Rollout semantics require
+// replicas == updatedReplicas == availableReplicas, so this must time
+// out, not report success.
+func TestWait_DeploymentStuckSurge(t *testing.T) {
+	withFastPoll(t)
+	d, _ := newTestDriver(t, false, nil, seedNamespace(), stuckDeployment("web"))
+	err := d.Wait(context.Background(), testOwner, []driver.Object{deployWaitObj("web")}, 50*time.Millisecond)
+	if err == nil {
+		t.Fatal("stuck surge rollout must not read as ready")
+	}
+	for _, want := range []string{"timed out", "Deployment/web", "replicas=2", "updatedReplicas=1"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("timeout error missing %q:\n%s", want, err)
+		}
 	}
 }
 
