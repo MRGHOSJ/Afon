@@ -88,7 +88,7 @@ Start() ──► pending ──► succeeded | failed | rolledback
 |---|---|
 | `apply` | `Start` → (nodes) → promote to terminal |
 | `history` | list, newest first (keeps 10) |
-| `status` | newest record vs live inventory hashes |
+| `status` | last successful record vs live inventory hashes (newer attempt reported alongside) |
 | `rollback` | read target record's manifests/inventory; write new record |
 | `plan` | may prune inventory through the backend (owner-scoped) |
 

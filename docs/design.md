@@ -142,7 +142,7 @@ Rules:
 - **Never stored:** secret values, kubeconfig contents, tokens, registry credentials, or the full profile.
 - **Limits:** a Secret holds at most 1 MiB, so the payload is small JSON (base64 in the Secret data), failures are loud, and old records are pruned (default keep 10). A later `Backend` implementation can store releases elsewhere.
 
-**Reading records.** `afon history` lists them newest-first; `afon status` diffs the newest comparable record's inventory against live state (missing / recreated / changed / extra); all three record commands refuse a non-k8s driver with a fixed message instead of showing a misleading empty result.
+**Reading records.** `afon history` lists them newest-first; `afon status` diffs the last successful record's inventory against live state (missing / recreated / changed / extra) and reports a newer failed/pending attempt as one extra line (`--latest` restores newest-record anchoring); all three record commands refuse a non-k8s driver with a fixed message instead of showing a misleading empty result.
 
 **Rollback** re-applies release K's recorded manifest streams (dry-run plan first, replayed as resource nodes under their recorded node ids), prunes by inventory, and writes a new revision. It does **not** undo database migrations, volume contents, CRD schema changes, or effects outside the cluster, and the rollback plan says so. Manual rollback prompts for deletes like apply; the automatic path (`onFailure: rollback`, below) skips the prompt and announces itself on stderr. Both use the same `Rollback` path.
 

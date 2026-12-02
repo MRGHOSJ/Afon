@@ -26,6 +26,25 @@ type Input struct {
 	Namespace   string
 	Full        bool             // include the full API resource list in discovery
 	Now         func() time.Time // clock injection for deterministic output
+	// Sections restricts which sections run: empty means every
+	// section, otherwise only the named ones (pre-flight checks probe
+	// just access + networking). Skipped sections are absent from the
+	// profile's Sections map, and the unreachable gate never fires in
+	// subset mode — the caller already reached the cluster.
+	Sections []string
+}
+
+// runsSection reports whether a section is selected by Input.Sections.
+func (in Input) runsSection(name string) bool {
+	if len(in.Sections) == 0 {
+		return true
+	}
+	for _, s := range in.Sections {
+		if s == name {
+			return true
+		}
+	}
+	return false
 }
 
 // Probe collects every section in parallel and assembles a ClusterProfile.
@@ -65,15 +84,26 @@ func Probe(ctx context.Context, in Input) (ClusterProfile, error) {
 		})
 	}
 
-	run("identity", func(ctx context.Context) (any, []ProbeError) { return p.probeIdentity(ctx) })
-	run("version", func(ctx context.Context) (any, []ProbeError) { return p.probeVersion(ctx) })
-	run("discovery", func(ctx context.Context) (any, []ProbeError) { return p.probeDiscovery(ctx) })
-	run("health", func(ctx context.Context) (any, []ProbeError) { return p.probeHealth(ctx) })
-	run("nodes", func(ctx context.Context) (any, []ProbeError) { return p.probeNodes(ctx) })
-	run("access", func(ctx context.Context) (any, []ProbeError) { return p.probeAccess(ctx) })
-	run("namespace", func(ctx context.Context) (any, []ProbeError) { return p.probeNamespace(ctx) })
-	run("networking", func(ctx context.Context) (any, []ProbeError) { return p.probeNetworking(ctx) })
-	run("storage", func(ctx context.Context) (any, []ProbeError) { return p.probeStorage(ctx) })
+	sections := []struct {
+		name string
+		fn   func(context.Context) (any, []ProbeError)
+	}{
+		{"identity", func(ctx context.Context) (any, []ProbeError) { return p.probeIdentity(ctx) }},
+		{"version", func(ctx context.Context) (any, []ProbeError) { return p.probeVersion(ctx) }},
+		{"discovery", func(ctx context.Context) (any, []ProbeError) { return p.probeDiscovery(ctx) }},
+		{"health", func(ctx context.Context) (any, []ProbeError) { return p.probeHealth(ctx) }},
+		{"nodes", func(ctx context.Context) (any, []ProbeError) { return p.probeNodes(ctx) }},
+		{"access", func(ctx context.Context) (any, []ProbeError) { return p.probeAccess(ctx) }},
+		{"namespace", func(ctx context.Context) (any, []ProbeError) { return p.probeNamespace(ctx) }},
+		{"networking", func(ctx context.Context) (any, []ProbeError) { return p.probeNetworking(ctx) }},
+		{"storage", func(ctx context.Context) (any, []ProbeError) { return p.probeStorage(ctx) }},
+	}
+	for _, s := range sections {
+		if !in.runsSection(s.name) {
+			continue
+		}
+		run(s.name, s.fn)
+	}
 	g.Wait()
 
 	sortErrors(prof.Errors)
@@ -83,6 +113,7 @@ func Probe(ctx context.Context, in Input) (ClusterProfile, error) {
 	// The cluster is unreachable only if the version probe failed; anything
 	// less is reported as a (partial) profile. The original error is kept so
 	// the message can distinguish refused connections from auth failures.
+	// Subset runs that skip the version probe never fail this way.
 	if p.versionErr != nil {
 		return ClusterProfile{}, unreachableError(in, p.versionErr)
 	}

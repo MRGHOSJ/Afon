@@ -16,6 +16,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// flagStatusLatest is `afon status --latest`: anchor on the newest
+// record instead of the last successful release.
+var flagStatusLatest bool
+
 func init() {
 	rootCmd.AddCommand(newStatusCmd())
 }
@@ -35,6 +39,8 @@ func newStatusCmd() *cobra.Command {
 	cmd.Flags().StringVar(&flagDriver, "driver", "fake", "driver to use (fake or k8s)")
 	cmd.Flags().StringVarP(&flagOutput, "output", "o", "text",
 		"output format: text or json")
+	cmd.Flags().BoolVar(&flagStatusLatest, "latest", false,
+		"anchor on the newest record instead of the last successful release")
 	return cmd
 }
 
@@ -54,7 +60,7 @@ func runStatus(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	out, err := statusOutput(ctx, d, records, cf.Name, flagOutput)
+	out, err := statusOutput(ctx, d, records, cf.Name, flagOutput, flagStatusLatest)
 	if err != nil {
 		return err
 	}
@@ -62,23 +68,47 @@ func runStatus(ctx context.Context) error {
 	return nil
 }
 
+// anchorRecord picks the release status compares against: the newest
+// restorable record by default — so a failed or pending latest attempt
+// never hides the last-good state — or, with latest, the newest record
+// itself (the historical anchoring, kept behind --latest). ok is false
+// only when no restorable release exists (and latest is off).
+func anchorRecord(records []release.Record, latest bool) (release.Record, bool) {
+	if latest {
+		return records[0], true
+	}
+	for _, r := range records {
+		if r.Restorable() {
+			return r, true
+		}
+	}
+	return release.Record{}, false
+}
+
 // statusOutput is runStatus's whole decision tree: no records and
-// non-comparable records print an info line; a comparable latest
-// release is diffed against live state through the driver's optional
-// capabilities.
-func statusOutput(ctx context.Context, d driver.Driver, records []release.Record, flow, output string) (string, error) {
+// non-comparable records print an info line; a comparable release is
+// diffed against live state through the driver's optional
+// capabilities. By default the anchor is the last successful release
+// and the newest attempt (failed/pending) rides along as one extra
+// line; --latest restores anchoring on the newest record.
+func statusOutput(ctx context.Context, d driver.Driver, records []release.Record, flow, output string, latest bool) (string, error) {
 	if len(records) == 0 {
 		return fmt.Sprintf("no releases recorded for flow %q\n", flow), nil
 	}
 	// List is newest-first.
-	latest := records[0]
-	if latest.Status == release.StatusPending {
-		return fmt.Sprintf("release v%d is pending (apply in progress or crashed; see \"afon history\")\n",
-			latest.Sequence), nil
-	}
-	if !latest.Restorable() {
-		return fmt.Sprintf("release v%d: failed (not restorable; see \"afon history\")\n",
-			latest.Sequence), nil
+	newest := records[0]
+	anchor, ok := anchorRecord(records, latest)
+	if !ok || !anchor.Restorable() {
+		// Nothing comparable: never ran successfully (or --latest
+		// points at a non-comparable newest record).
+		switch newest.Status {
+		case release.StatusPending:
+			return fmt.Sprintf("release v%d is pending (apply in progress or crashed; see \"afon history\")\n",
+				newest.Sequence), nil
+		default:
+			return fmt.Sprintf("release v%d: failed (not restorable; see \"afon history\")\n",
+				newest.Sequence), nil
+		}
 	}
 
 	reader, ok := d.(driver.ObjectReader)
@@ -92,9 +122,9 @@ func statusOutput(ctx context.Context, d driver.Driver, records []release.Record
 
 	// Read live state per node: Read scopes ownership by node, and a
 	// flow-wide owner would read every node's labels as foreign.
-	lives := make([]driver.LiveObject, 0, len(latest.Inventory))
+	lives := make([]driver.LiveObject, 0, len(anchor.Inventory))
 	byNode := map[string][]driver.Object{}
-	for _, e := range latest.Inventory {
+	for _, e := range anchor.Inventory {
 		byNode[e.Node] = append(byNode[e.Node], driver.Object{
 			Group: e.Group, Version: e.Version, Kind: e.Kind,
 			Namespace: e.Namespace, Name: e.Name,
@@ -116,12 +146,24 @@ func statusOutput(ctx context.Context, d driver.Driver, records []release.Record
 		return "", fmt.Errorf("listing flow objects: %w", err)
 	}
 
-	rep := compareInventory(latest.Inventory, lives, owned)
+	rep := compareInventory(anchor.Inventory, lives, owned)
 	rep.Release = statusRelease{
-		Sequence:  latest.Sequence,
-		Status:    latest.Status,
-		Trigger:   latest.Trigger,
-		StartedAt: latest.StartedAt,
+		Sequence:  anchor.Sequence,
+		Status:    anchor.Status,
+		Trigger:   anchor.Trigger,
+		StartedAt: anchor.StartedAt,
+	}
+	// The newest attempt differs from the anchor exactly when it is
+	// not itself the last-good release — a failed or pending run on
+	// top of history. Report it instead of hiding it.
+	if newest.Sequence != anchor.Sequence {
+		rep.NewestAttempt = &statusRelease{
+			Sequence:  newest.Sequence,
+			Status:    newest.Status,
+			Trigger:   newest.Trigger,
+			StartedAt: newest.StartedAt,
+			Error:     newest.Error,
+		}
 	}
 	return formatStatus(rep, output)
 }
@@ -172,25 +214,29 @@ func (o statusObject) String() string {
 	return id + "/" + o.Name
 }
 
-// statusRelease summarizes the release the comparison ran against.
+// statusRelease summarizes a release in a report: the anchor the
+// comparison ran against, or the newest attempt when it differs.
 type statusRelease struct {
 	Sequence  int             `json:"sequence"`
 	Status    release.Status  `json:"status"`
 	Trigger   release.Trigger `json:"trigger"`
 	StartedAt time.Time       `json:"startedAt"`
+	Error     string          `json:"error,omitempty"`
 }
 
 // statusReport is the comparison result: every recorded object landed
 // in exactly one bucket, and extras are flow-owned objects no
 // inventory entry claims. Slices are always non-nil so -o json is
-// stable.
+// stable. NewestAttempt is set only when the newest record differs
+// from the anchor (a failed/pending run on top of history).
 type statusReport struct {
-	Release   statusRelease  `json:"release"`
-	OK        []statusObject `json:"ok"`
-	Missing   []statusObject `json:"missing"`
-	Changed   []statusObject `json:"changed"`
-	Recreated []statusObject `json:"recreated"`
-	Extra     []statusObject `json:"extra"`
+	Release       statusRelease  `json:"release"`
+	NewestAttempt *statusRelease `json:"newestAttempt,omitempty"`
+	OK            []statusObject `json:"ok"`
+	Missing       []statusObject `json:"missing"`
+	Changed       []statusObject `json:"changed"`
+	Recreated     []statusObject `json:"recreated"`
+	Extra         []statusObject `json:"extra"`
 }
 
 // invKey identifies an object across record and live forms. The
@@ -266,6 +312,18 @@ func formatStatus(rep *statusReport, output string) (string, error) {
 		fmt.Fprintf(&b, "release v%d: %s (%s, started %s ago)\n",
 			rep.Release.Sequence, rep.Release.Status, rep.Release.Trigger,
 			ageString(rep.Release.StartedAt))
+		// The newest attempt line sits with the release header: both
+		// name releases, before the object counts start.
+		if a := rep.NewestAttempt; a != nil {
+			switch a.Status {
+			case release.StatusPending:
+				fmt.Fprintf(&b, "newest attempt v%d: pending (apply in progress or crashed; see \"afon history\")\n",
+					a.Sequence)
+			default:
+				fmt.Fprintf(&b, "newest attempt v%d: %s (see \"afon history\")\n",
+					a.Sequence, a.Status)
+			}
+		}
 		fmt.Fprintf(&b, "  ok %d\n", len(rep.OK))
 		sections := []struct {
 			label string

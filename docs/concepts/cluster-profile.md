@@ -54,12 +54,15 @@ network addresses (safe to paste into tickets).
 
 ## How it feeds the pipeline
 
-The profile is the foundation for **pre-flight checks**: a plan can warn
-*before applying* when the cluster cannot satisfy the flow — "route
-requested but no ingress class", "apply needs `patch` but access denied",
-"not enough schedulable headroom". Today `inspect` is the standalone
-command; wiring profile data into plan-time warnings is in progress
-(see the [Roadmap](../ROADMAP.md), Phase 3 leftovers).
+The profile is the foundation for **pre-flight checks**: `plan` and
+`apply` probe a subset of sections (`access` + `networking`) and warn
+*before applying* when the cluster cannot satisfy the flow — denied
+`patch` verbs for server-side apply, Ingress flows with no usable
+IngressClass. Findings render as the plan's `warnings:` block;
+`--strict` turns them into a refusal (see
+[Plans](plans.md#pre-flight-checks-k8s-driver)). `inspect` stays the
+standalone full-profile command; more checks (schedulable headroom)
+are on the [Roadmap](../ROADMAP.md).
 
 ## Read-only contract
 

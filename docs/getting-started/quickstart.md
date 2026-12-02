@@ -145,7 +145,8 @@ afon rollback -f examples/hello-app/flow.yaml --driver k8s --context k3d-dev
 ```
 
 - `history` lists releases newest first (`v1 succeeded`, …).
-- `status` compares live state to the newest record.
+- `status` compares live state to the last successful release (and
+  reports a newer failed/pending attempt on one extra line).
 - `rollback` replays the previous release's recorded manifests and records
   itself as a new release (append-only history).
 

@@ -55,8 +55,38 @@ driver: k8s context: k3d-dev namespace: afon-demo force: off prune: on
 | Diff owned objects, list prune candidates | Prompt for anything (prompts are apply-only) |
 
 **Plan is side-effect-free by construction**: only action `Run` has side
-effects, and plan never calls it. The one network activity is cache-key
-input resolution (`git ls-remote`), which is a read.
+effects, and plan never calls it. Its network activity is reads: cache-key
+input resolution (`git ls-remote`) and, with `--driver k8s`, the
+pre-flight check probes below.
+
+## Pre-flight checks (k8s driver)
+
+Plan and apply probe the cluster for a small subset of sections
+(`access` + `networking`) and turn the facts into findings:
+
+- **patch denied** — server-side apply needs the `patch` verb on every
+  kind the flow creates or keeps; a denied SSAR lists every affected
+  kind in one warning instead of failing halfway through apply.
+- **ingress without a class** — the flow creates `Ingress` objects but
+  the cluster has no `IngressClass` (no controller installed), or an
+  unclassified Ingress when no class is marked default: routing that
+  would never serve traffic.
+
+Findings render after the summary as a `warnings:` block:
+
+```
+summary: 3 will-run, 1 create
+warnings:
+  warning: networking: flow creates Ingress objects but the cluster has no IngressClass — install an ingress controller first
+```
+
+Under `-o json` the warnings ride in the plan document (`warnings`
+field) — and, on `apply`, as stderr `warning:` lines. Checks are
+advisory: a probe failure skips them with a warning rather than
+failing the plan. **`--strict`** (plan and apply) turns any warning
+into a non-zero exit — apply refuses *before* the delete prompt, so a
+strict CI gate never touches the cluster. The fake driver runs no
+checks (no cluster to ask).
 
 ## Network failures degrade, they don't fail
 

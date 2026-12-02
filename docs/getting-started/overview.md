@@ -68,7 +68,7 @@ becoming separate pipelines.
 | `afon plan` | Show what an apply would do — without executing. |
 | `afon apply` | Execute the flow against the driver. |
 | `afon history` | List release records, newest first. |
-| `afon status` | Compare live cluster state to the latest record. |
+| `afon status` | Compare live cluster state to the last successful release. |
 | `afon rollback` | Re-apply an earlier release's recorded manifests. |
 
 Next: [System requirements](system-requirements.md) →

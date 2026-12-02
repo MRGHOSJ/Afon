@@ -73,8 +73,9 @@ Newest first. `OBJECTS` is the inventory size. `-o json` for scripting.
 afon status -f flow.yaml --driver k8s --context <ctx>
 ```
 
-Compares **live cluster state** against the newest record's inventory
-(content hashes of canonical live objects). Output is deliberately terse:
+Compares **live cluster state** against the last successful release's
+inventory (content hashes of canonical live objects). Output is
+deliberately terse:
 
 ```
 release v7: succeeded (manual, started 23h ago)
@@ -82,8 +83,11 @@ release v7: succeeded (manual, started 23h ago)
 ```
 
 Exit code 0 when live matches the record, non-zero on divergence — CI
-friendly. Note: the comparison anchors on the newest record; a flow whose
-newest record is `failed` shows that record, not the last success.
+friendly. Note: the comparison anchors on the **last successful**
+release, so a newer `failed` or `pending` attempt never hides the
+state you actually have — it appears as one extra line
+(`newest attempt v8: failed (see "afon history")`). Pass `--latest`
+to anchor on the newest record instead.
 
 ## `rollback`
 

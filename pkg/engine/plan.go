@@ -52,6 +52,11 @@ type Plan struct {
 	Entries []PlanEntry `json:"entries"`
 	// Summary counts by status, for a one-line footer.
 	Summary map[string]int `json:"summary"`
+	// Warnings carries pre-flight check findings (pkg/checks) the CLI
+	// attaches after BuildPlanOpts — checks need cluster facts plan
+	// itself never fetches. Rendered in the text output and serialized
+	// (omitempty keeps plan JSON byte-identical when there are none).
+	Warnings []string `json:"warnings,omitempty"`
 	// ActionOutputs carries the known action outputs plan already
 	// resolved — materialized file contents and cache hits — for CLI
 	// transparency (--show-rendered). Not serialized: plan JSON stays
@@ -340,7 +345,32 @@ func (p *Plan) RenderText() string {
 		}
 	}
 	fmt.Fprintf(&b, "summary: %s\n", strings.Join(parts, ", "))
+	if len(p.Warnings) > 0 {
+		fmt.Fprintf(&b, "warnings:\n")
+		for _, w := range p.Warnings {
+			fmt.Fprintf(&b, "  warning: %s\n", w)
+		}
+	}
 	return b.String()
+}
+
+// DesiredObjects returns every object the plan intends to create,
+// update, or keep — the inputs pre-flight checks need. OpDelete
+// objects are excluded: something only a delete removes is not
+// something apply must be able to patch.
+func (p *Plan) DesiredObjects() []driver.Object {
+	var out []driver.Object
+	for _, e := range p.Entries {
+		if e.Diff != nil && e.Diff.Op != driver.OpDelete {
+			out = append(out, e.Diff.Object)
+		}
+		for _, d := range e.Diffs {
+			if d.Op != driver.OpDelete {
+				out = append(out, d.Object)
+			}
+		}
+	}
+	return out
 }
 
 // DeleteObjectCount reports how many objects the plan will destroy:

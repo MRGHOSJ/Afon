@@ -387,3 +387,30 @@ func TestEnsureTargetNamespace(t *testing.T) {
 		t.Fatal("want capability error to propagate")
 	}
 }
+
+// TestStrictCheck: --strict turns pre-flight warnings into a refusal;
+// without the flag (or without warnings) plan proceeds. The error
+// names both the count and the fix.
+func TestStrictCheck(t *testing.T) {
+	old := flagStrict
+	t.Cleanup(func() { flagStrict = old })
+
+	flagStrict = true
+	err := strictCheck(&engine.Plan{Warnings: []string{"access: denied", "networking: no class"}})
+	if err == nil {
+		t.Fatal("strictCheck = nil, want an error with warnings present")
+	}
+	if !strings.Contains(err.Error(), "2") || !strings.Contains(err.Error(), "--strict") ||
+		!strings.Contains(err.Error(), "access: denied") {
+		t.Fatalf("error = %v, want count, message and remedy", err)
+	}
+
+	if err := strictCheck(&engine.Plan{}); err != nil {
+		t.Fatalf("strictCheck without warnings = %v, want nil", err)
+	}
+
+	flagStrict = false
+	if err := strictCheck(&engine.Plan{Warnings: []string{"access: denied"}}); err != nil {
+		t.Fatalf("strictCheck with the flag off = %v, want nil", err)
+	}
+}

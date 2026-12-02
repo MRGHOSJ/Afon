@@ -38,6 +38,7 @@ var (
 	flagWaitTimeout     time.Duration
 	flagTakeover        bool
 	flagCreateNamespace bool
+	flagStrict          bool
 )
 
 // stdinIsTerminal reports whether stdin is an interactive terminal —
@@ -71,6 +72,8 @@ func newPlanCmd() *cobra.Command {
 		},
 	}
 	addFlowFlags(cmd)
+	cmd.Flags().BoolVar(&flagStrict, "strict", false,
+		"fail when pre-flight checks report warnings")
 	return cmd
 }
 
@@ -101,6 +104,8 @@ func newApplyCmd() *cobra.Command {
 		"create the flow's target namespace when it is missing (default: refuse and name the kubectl remedy)")
 	cmd.Flags().BoolVar(&flagTakeover, "takeover", false,
 		"supersede a stale pending release record (probable crashed run); fresh pending records still block")
+	cmd.Flags().BoolVar(&flagStrict, "strict", false,
+		"fail when pre-flight checks report warnings")
 	return cmd
 }
 
@@ -270,17 +275,20 @@ func runPlan(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := attachPlanChecks(ctx, cf.Target, p); err != nil {
+		return err
+	}
 	if flagOutput == "json" {
 		out, err := json.MarshalIndent(p, "", "  ")
 		if err != nil {
 			return err
 		}
 		fmt.Println(string(out))
-		return nil
+		return strictCheck(p)
 	}
 	printPlanHeader(flagDriver, ctxName, cf)
 	fmt.Print(p.RenderText())
-	return nil
+	return strictCheck(p)
 }
 
 func runApply(ctx context.Context) error {
@@ -314,13 +322,27 @@ func runApply(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := attachPlanChecks(ctx, cf.Target, p); err != nil {
+		return err
+	}
 	if flagOutput != "json" {
 		printPlanHeader(flagDriver, ctxName, cf)
 		fmt.Print(p.RenderText())
 		fmt.Println()
+	} else {
+		// -o json never prints the plan document, so the warnings ride
+		// stderr like every other advisory the apply emits.
+		for _, w := range p.Warnings {
+			fmt.Fprintf(os.Stderr, "warning: %s\n", w)
+		}
 	}
 	if flagShowRendered {
 		printActionOutputs(p)
+	}
+	// --strict refuses before the delete prompt and before execution:
+	// warnings must be fixable without having touched anything.
+	if err := strictCheck(p); err != nil {
+		return err
 	}
 	if err := confirmDeletes(p); err != nil {
 		return err

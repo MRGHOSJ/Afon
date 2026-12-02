@@ -95,7 +95,7 @@ func TestStatusOutputInfoLines(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("no records", func(t *testing.T) {
-		out, err := statusOutput(ctx, bareDriver{}, nil, "web", "text")
+		out, err := statusOutput(ctx, bareDriver{}, nil, "web", "text", false)
 		if err != nil {
 			t.Fatalf("statusOutput: %v", err)
 		}
@@ -108,7 +108,7 @@ func TestStatusOutputInfoLines(t *testing.T) {
 		pending := succeededRecord(7)
 		pending.Status = release.StatusPending
 		pending.Inventory = nil
-		out, err := statusOutput(ctx, bareDriver{}, []release.Record{pending}, "web", "text")
+		out, err := statusOutput(ctx, bareDriver{}, []release.Record{pending}, "web", "text", false)
 		if err != nil {
 			t.Fatalf("statusOutput: %v", err)
 		}
@@ -121,7 +121,7 @@ func TestStatusOutputInfoLines(t *testing.T) {
 		failed := succeededRecord(8)
 		failed.Status = release.StatusFailed
 		failed.Inventory = nil
-		out, err := statusOutput(ctx, bareDriver{}, []release.Record{failed}, "web", "text")
+		out, err := statusOutput(ctx, bareDriver{}, []release.Record{failed}, "web", "text", false)
 		if err != nil {
 			t.Fatalf("statusOutput: %v", err)
 		}
@@ -133,7 +133,7 @@ func TestStatusOutputInfoLines(t *testing.T) {
 
 func TestStatusOutputNeedsReaderAndLister(t *testing.T) {
 	rec := succeededRecord(3, invObj("r1", "a", "uid-a", "h1"))
-	_, err := statusOutput(context.Background(), bareDriver{}, []release.Record{rec}, "web", "text")
+	_, err := statusOutput(context.Background(), bareDriver{}, []release.Record{rec}, "web", "text", false)
 	if err == nil || !strings.Contains(err.Error(), "does not report live state") {
 		t.Fatalf("err = %v, want the reader error", err)
 	}
@@ -161,7 +161,7 @@ func TestStatusOutputComparisons(t *testing.T) {
 	}
 	rec := succeededRecord(3, inv...)
 
-	out, err := statusOutput(context.Background(), stub, []release.Record{rec}, "web", "text")
+	out, err := statusOutput(context.Background(), stub, []release.Record{rec}, "web", "text", false)
 	if err != nil {
 		t.Fatalf("statusOutput: %v", err)
 	}
@@ -182,7 +182,7 @@ func TestStatusOutputComparisons(t *testing.T) {
 
 	// JSON carries the disagreements: hashes for changed, UIDs for
 	// recreated.
-	jsonOut, err := statusOutput(context.Background(), stub, []release.Record{rec}, "web", "json")
+	jsonOut, err := statusOutput(context.Background(), stub, []release.Record{rec}, "web", "json", false)
 	if err != nil {
 		t.Fatalf("statusOutput json: %v", err)
 	}
@@ -219,7 +219,7 @@ func TestStatusOutputAllInSync(t *testing.T) {
 		lives: []driver.LiveObject{liveObj("a", "uid-a", "h-a"), liveObj("b", "uid-b", "h-b")},
 		owned: []driver.Object{{Version: "v1", Kind: "ConfigMap", Namespace: "demo", Name: "a"}},
 	}
-	out, err := statusOutput(context.Background(), stub, []release.Record{succeededRecord(9, inv...)}, "web", "text")
+	out, err := statusOutput(context.Background(), stub, []release.Record{succeededRecord(9, inv...)}, "web", "text", false)
 	if err != nil {
 		t.Fatalf("statusOutput: %v", err)
 	}
@@ -268,4 +268,120 @@ func TestRecordKindsDedupesAndSorts(t *testing.T) {
 	if len(kinds) != 2 || kinds[0] != want[0] || kinds[1] != want[1] {
 		t.Fatalf("kinds = %+v, want %+v (deduped, sorted: ConfigMap before apps/Deployment)", kinds, want)
 	}
+}
+
+// TestStatusOutputAnchorsLastSuccessful: by default status diffs the
+// newest *successful* release and reports the newest failed/pending
+// attempt as one extra line; --latest restores anchoring on the
+// newest record (the failure is reported instead of the attempt
+// line); an all-failed history keeps the info line.
+func TestStatusOutputAnchorsLastSuccessful(t *testing.T) {
+	ctx := context.Background()
+	inv := []release.InventoryObject{invObj("r1", "a", "uid-a", "h-a")}
+	stub := &stubStatusDriver{
+		lives: []driver.LiveObject{liveObj("a", "uid-a", "h-a")},
+		owned: []driver.Object{{Version: "v1", Kind: "ConfigMap", Namespace: "demo", Name: "a"}},
+	}
+	succeeded := succeededRecord(2, inv...)
+	failed := succeededRecord(3, inv...)
+	failed.Status = release.StatusFailed
+	failed.Error = `node "deploy": boom`
+	pending := succeededRecord(3)
+	pending.Status = release.StatusPending
+	pending.Inventory = nil
+	allFailed := succeededRecord(4, inv...)
+	allFailed.Status = release.StatusFailed
+
+	t.Run("failed newest anchors last-good with attempt line", func(t *testing.T) {
+		out, err := statusOutput(ctx, stub, []release.Record{failed, succeeded}, "web", "text", false)
+		if err != nil {
+			t.Fatalf("statusOutput: %v", err)
+		}
+		want := "" +
+			"release v2: succeeded (manual, started 2m ago)\n" +
+			"newest attempt v3: failed (see \"afon history\")\n" +
+			"  ok 1\n"
+		if out != want {
+			t.Fatalf("text:\n%s\nwant:\n%s", out, want)
+		}
+	})
+
+	t.Run("failed newest: json carries the attempt", func(t *testing.T) {
+		jsonOut, err := statusOutput(ctx, stub, []release.Record{failed, succeeded}, "web", "json", false)
+		if err != nil {
+			t.Fatalf("statusOutput json: %v", err)
+		}
+		var rep statusReport
+		if err := json.Unmarshal([]byte(jsonOut), &rep); err != nil {
+			t.Fatalf("output is not JSON: %v\n%s", err, jsonOut)
+		}
+		if rep.Release.Sequence != 2 || rep.Release.Status != release.StatusSucceeded {
+			t.Errorf("release = %+v, want the last-good v2", rep.Release)
+		}
+		if rep.NewestAttempt == nil {
+			t.Fatalf("newestAttempt = nil, want the failed v3")
+		}
+		if rep.NewestAttempt.Sequence != 3 || rep.NewestAttempt.Status != release.StatusFailed {
+			t.Errorf("newestAttempt = %+v", rep.NewestAttempt)
+		}
+		if rep.NewestAttempt.Error != `node "deploy": boom` {
+			t.Errorf("error = %q", rep.NewestAttempt.Error)
+		}
+	})
+
+	t.Run("pending newest reports attempt against last-good", func(t *testing.T) {
+		out, err := statusOutput(ctx, stub, []release.Record{pending, succeeded}, "web", "text", false)
+		if err != nil {
+			t.Fatalf("statusOutput: %v", err)
+		}
+		if !strings.Contains(out, "release v2: succeeded") ||
+			!strings.Contains(out, "newest attempt v3: pending (apply in progress or crashed") {
+			t.Fatalf("out = %q, want last-good header + pending attempt line", out)
+		}
+	})
+
+	t.Run("--latest anchors the failed record itself", func(t *testing.T) {
+		out, err := statusOutput(ctx, stub, []release.Record{failed, succeeded}, "web", "text", true)
+		if err != nil {
+			t.Fatalf("statusOutput: %v", err)
+		}
+		if !strings.Contains(out, "release v3: failed (not restorable") {
+			t.Fatalf("out = %q, want the --latest failure report", out)
+		}
+		if strings.Contains(out, "release v2") {
+			t.Fatalf("out = %q, --latest must not fall back to the last-good release", out)
+		}
+	})
+
+	t.Run("stacked failures anchor last-good, newest attempt reported", func(t *testing.T) {
+		out, err := statusOutput(ctx, stub, []release.Record{allFailed, failed, succeeded}, "web", "text", false)
+		if err != nil {
+			t.Fatalf("statusOutput: %v", err)
+		}
+		if !strings.Contains(out, "release v2: succeeded") ||
+			!strings.Contains(out, "newest attempt v4: failed") {
+			t.Fatalf("out = %q, want last-good anchor + newest attempt line", out)
+		}
+	})
+
+	t.Run("succeeded newest: no attempt line", func(t *testing.T) {
+		out, err := statusOutput(ctx, stub, []release.Record{succeeded}, "web", "text", false)
+		if err != nil {
+			t.Fatalf("statusOutput: %v", err)
+		}
+		want := "release v2: succeeded (manual, started 2m ago)\n  ok 1\n"
+		if out != want {
+			t.Fatalf("out = %q, want %q", out, want)
+		}
+	})
+
+	t.Run("never succeeded: info line", func(t *testing.T) {
+		out, err := statusOutput(ctx, bareDriver{}, []release.Record{allFailed, failed}, "web", "text", false)
+		if err != nil {
+			t.Fatalf("statusOutput: %v", err)
+		}
+		if !strings.Contains(out, "release v4: failed (not restorable") {
+			t.Fatalf("out = %q, want the never-succeeded info line", out)
+		}
+	})
 }

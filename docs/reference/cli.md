@@ -108,6 +108,13 @@ Against a non-local context it prints one stderr warning naming the
 server — only `apply`/`rollback` gate on it (see
 [Security model](../concepts/security-model.md#context-trust-proving-where-you-are-pointing)).
 
+With `--driver k8s`, plan also runs **pre-flight checks** against the
+cluster (probe subset: `access` + `networking`): denied server-side
+apply `patch` verbs and Ingress flows with no usable IngressClass are
+reported as `warnings:` lines in the plan (stderr `warning:` lines
+under `-o json`). A probe failure skips the checks with a warning —
+checks never fail the plan on their own.
+
 | Flag | Default | Meaning |
 |---|---|---|
 | `-f, --file` | `flow.yaml` | Path to the flow file |
@@ -117,6 +124,7 @@ server — only `apply`/`rollback` gate on it (see
 | `--force-conflicts` | off | Take field ownership on SSA conflicts (affects dry-runs too) |
 | `--no-prune` | off | Do not plan deletion of objects removed from the flow |
 | `-o, --output` | `text` | `text` or `json` |
+| `--strict` | off | **Exit 1** when pre-flight checks report warnings |
 
 ```bash
 afon plan -f flow.yaml
@@ -135,7 +143,9 @@ Statuses: `will-run`, `cached`, `create`, `update`, `none`,
 
 Re-plans internally, then executes. Writes a release record (k8s
 driver), waits for readiness, prunes removed objects (owner-scoped),
-and prompts before deletes.
+and prompts before deletes. Runs the same pre-flight checks as `plan`;
+with `--strict` a warning refuses the apply **before** the delete
+prompt and before anything is touched.
 
 **All `plan` flags**, plus:
 
@@ -187,18 +197,24 @@ Keeps the newest 10 records per flow.
 
 > Compare live cluster state against the latest release record
 
-Anchors on the **newest** record: compares its inventory hashes against
-live objects. Exit **0** when they match.
+Anchors on the **last successful** release: compares its inventory
+hashes against live objects, and when a newer attempt failed or is
+still pending, prints one `newest attempt vN: …` line so a broken run
+never hides the state you actually have. Pass `--latest` to anchor on
+the newest record instead (the attempt line is then the report).
+Exit **0** when the comparison matches.
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `-f, --file` | `flow.yaml` | Path to the flow file |
 | `--driver` | `fake` | `fake` or `k8s` |
 | `-o, --output` | `text` | `text` or `json` |
+| `--latest` | off | Anchor on the newest record instead of the last successful release |
 
 ```bash
 afon status -f flow.yaml --driver k8s --context k3d-dev
-# release v7: succeeded (manual, started 23h ago)
+# release v2: succeeded (manual, started 23h ago)
+# newest attempt v3: failed (see "afon history")
 #   ok 2
 ```
 
