@@ -201,6 +201,49 @@ func TestRollbackExecutesAndRecords(t *testing.T) {
 	}
 }
 
+// TestRollbackExplicitTriggerPreserved: Rollback defaults to trigger
+// rollback, but an explicit trigger — the automatic failure-rollback
+// path passes release.TriggerAuto — rides the record untouched, so the
+// audit trail tells operator rollbacks from automatic ones.
+func TestRollbackExplicitTriggerPreserved(t *testing.T) {
+	flow, _ := recordFixture(t, nil)
+	m := &memBackend{}
+	if err := m.Promote(context.Background(), seedRec(1, func(r *release.Record) {
+		r.Inventory = []release.InventoryObject{invEntry("r1", "a")}
+	})); err != nil {
+		t.Fatal(err)
+	}
+	m.nextSeq = 1 // the explicit-trigger rollback becomes v2
+	rd := newReaderDriver(map[string]driver.Op{"a": driver.OpUpdate},
+		invLive("a"))
+
+	if _, err := Rollback(context.Background(), flow, NewMemoryStore(), rd, 1,
+		ExecutorOptions{Backend: m, Prune: true, Trigger: release.TriggerAuto}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := m.promoted[len(m.promoted)-1]; rec.Trigger != release.TriggerAuto {
+		t.Errorf("trigger = %q, want auto", rec.Trigger)
+	}
+
+	// And the default path still writes rollback.
+	m2 := &memBackend{}
+	if err := m2.Promote(context.Background(), seedRec(1, func(r *release.Record) {
+		r.Inventory = []release.InventoryObject{invEntry("r1", "a")}
+	})); err != nil {
+		t.Fatal(err)
+	}
+	m2.nextSeq = 1
+	rd2 := newReaderDriver(map[string]driver.Op{"a": driver.OpUpdate},
+		invLive("a"))
+	if _, err := Rollback(context.Background(), flow, NewMemoryStore(), rd2, 1,
+		ExecutorOptions{Backend: m2, Prune: true}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := m2.promoted[len(m2.promoted)-1]; rec.Trigger != release.TriggerRollback {
+		t.Errorf("trigger = %q, want rollback (default)", rec.Trigger)
+	}
+}
+
 // TestDefaultRollbackTarget: no records is an error, a lone record has
 // nothing earlier to target, and the default skips the latest record
 // for the newest restorable one below it.
@@ -244,6 +287,31 @@ func TestDefaultRollbackTarget(t *testing.T) {
 	}
 	if got != 2 {
 		t.Errorf("target = %d, want 2", got)
+	}
+
+	// Auto-rollback targets the previous *successful* release, not the
+	// previous record: with two failed records stacked on top of a
+	// succeeded one, the scan skips both failures and lands on v1.
+	stacked := &memBackend{}
+	if err := stacked.Promote(ctx, seedRec(1, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if err := stacked.Promote(ctx, seedRec(2, func(r *release.Record) {
+		r.Status = release.StatusFailed
+	})); err != nil {
+		t.Fatal(err)
+	}
+	if err := stacked.Promote(ctx, seedRec(3, func(r *release.Record) {
+		r.Status = release.StatusFailed
+	})); err != nil {
+		t.Fatal(err)
+	}
+	got, err = DefaultRollbackTarget(ctx, stacked, "f")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != 1 {
+		t.Errorf("target = %d, want 1 (newest successful, not previous record)", got)
 	}
 }
 

@@ -57,8 +57,8 @@ func runHistory(ctx context.Context) error {
 		return err
 	}
 	// stateDir is irrelevant here: only the k8s path runs, and it
-	// never touches the cache.
-	_, _, _, backend, err := buildDriver("", cf.Target, cf.Name)
+	// never touches the cache. gateNone: read-only, no trust check.
+	_, _, _, backend, err := buildDriver("", cf.Target, cf.Name, gateNone)
 	if err != nil {
 		return err
 	}

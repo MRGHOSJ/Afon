@@ -46,12 +46,17 @@ With no --to, the release before the latest is replayed.`,
 	addFlowFlags(cmd)
 	cmd.Flags().IntVar(&flagRollbackTo, "to", 0,
 		"release sequence to roll back to (default: the release before the latest; see afon history)")
+	cmd.Flags().BoolVar(&flagYes, "yes", false,
+		"confirm all prompts without asking (non-local context trust and delete confirmation)")
 	cmd.Flags().BoolVar(&flagAutoApprove, "auto-approve", false,
-		"skip the delete-confirmation prompt (no effect when the plan has no deletes)")
+		"alias of --yes (hidden)")
+	_ = cmd.Flags().MarkHidden("auto-approve")
 	cmd.Flags().BoolVar(&flagNoWait, "no-wait", false,
 		"do not wait for restored objects to become ready")
 	cmd.Flags().DurationVar(&flagWaitTimeout, "wait-timeout", 5*time.Minute,
 		"how long to wait for restored objects to become ready (0 = wait indefinitely)")
+	cmd.Flags().BoolVar(&flagCreateNamespace, "create-namespace", false,
+		"create the flow's target namespace when it is missing (default: refuse and name the kubectl remedy)")
 	cmd.Flags().BoolVar(&flagTakeover, "takeover", false,
 		"supersede a stale pending release record (probable crashed run); fresh pending records still block")
 	return cmd
@@ -68,7 +73,10 @@ func runRollback(ctx context.Context) error {
 	if err := warnStaleMaterialized(cf); err != nil {
 		return err
 	}
-	d, _, ctxName, backend, err := buildDriver(stateDir, cf.Target, cf.Name)
+	// gateConfirm runs inside buildDriver: same trust gate as apply —
+	// mutating a cluster we cannot prove local needs --yes (or the
+	// interactive prompt).
+	d, _, ctxName, backend, err := buildDriver(stateDir, cf.Target, cf.Name, gateConfirm)
 	if err != nil {
 		return err
 	}

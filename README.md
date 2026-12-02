@@ -168,7 +168,8 @@ afon apply  -f examples/hello-app/flow.yaml --driver k8s --context k3d-dev
 **Before your first apply:**
 
 - **Plan is read-only.** It uses server-side dry-run classification plus a label-scoped LIST for pruning (owner labels `afon.dev/flow` / `afon.dev/node`). Objects owned by another flow are refused, never adopted. The previous release's inventory covers the rest: objects the flow no longer owns, including a kind removed entirely, are deleted after a live read confirms them. Disable both halves with `--no-prune`.
-- **Deletes ask first.** If the plan contains deletes, apply prompts `plan deletes N object(s); apply these changes? [y/N]`. Non-interactive stdin (pipes, CI) refuses instead of guessing; pass `--auto-approve` to proceed.
+- **Deletes ask first.** If the plan contains deletes, apply prompts `plan deletes N object(s); apply these changes? [y/N]`. Non-interactive stdin (pipes, CI) refuses instead of guessing; pass `--yes` to proceed (`--auto-approve` is a hidden alias).
+- **Non-local clusters ask first.** `apply`/`rollback` against a context whose server is neither localhost nor RFC1918 prompt (TTY) or refuse (CI), naming the context and server; pass `--yes`, or trust the context in `~/.afon/trusted-contexts`. `plan` only warns. See [Security model](docs/concepts/security-model.md).
 - **Apply waits for readiness** for Deployment/StatefulSet/DaemonSet rollouts, Job completion, and Pod containers. The default timeout is 5m (`--wait-timeout`); `0` means no deadline (the context bounds it); `--no-wait` skips.
 - **Namespace** comes from `spec.target.namespace` in the flow (required for the k8s driver). `--context` overrides `spec.target.context`. Apply and rollback create a missing namespace before writing anything — the target namespace plain (no labels), the build namespace `afon-build` with the PSA baseline labels kaniko needs; existing namespaces are never modified, and plan/validate/status/history never create anything.
 

@@ -933,3 +933,24 @@ func TestEnsureNamespaceForbidden(t *testing.T) {
 		t.Errorf("namespace must stay absent, Get err = %v", gerr)
 	}
 }
+
+// A missing target namespace refuses with both remedies in the message:
+// the kubectl command and apply's opt-in --create-namespace flag.
+// (Creating namespaces is never a side effect of running apply.)
+func TestCheckNamespaceMissingNamesRemedies(t *testing.T) {
+	d, _ := newTestDriver(t, false, nil) // namespace deliberately unseeded
+	err := d.checkNamespace(context.Background())
+	if err == nil {
+		t.Fatal("want error, got nil")
+	}
+	for _, want := range []string{
+		`target namespace "test-ns" does not exist`,
+		"create it before applying",
+		"kubectl create namespace test-ns",
+		"--create-namespace",
+	} {
+		if !contains(err.Error(), want) {
+			t.Errorf("error %q missing %q", err, want)
+		}
+	}
+}

@@ -14,12 +14,13 @@ network, loud stderr banner. Use it to learn, test, and CI. `k8s` talks
 to a real cluster via kubeconfig and is required for release records,
 rollback, and `image-build`.
 
-### Why does `plan` fail when the namespace doesn't exist, but `apply` works?
+### Why does `plan` fail when the namespace doesn't exist?
 
 Plan is read-only **by construction** — it creates nothing, so it fails
-fast with `create it before applying`. Apply runs its namespace ensure
-*before* its internal plan, so a fresh namespace is fine. If you want
-`plan` to work first, pre-create the namespace with `kubectl`.
+fast with `create it before applying`. `apply` refuses the same way
+unless you opt in: `afon apply --create-namespace` runs the namespace
+ensure *before* its internal plan, so a fresh namespace is fine. If you
+want `plan` to work first, pre-create the namespace with `kubectl`.
 
 ### Where does the cache live, and is it safe to delete?
 
@@ -81,8 +82,17 @@ cluster and never rewritten.
 
 ### Does `apply` prompt me?
 
-Only when the plan contains **deletes**. `--auto-approve` skips it
-(recommended for CI). No deletes → no prompt, ever.
+Two prompts, both skipped by `--yes` (hidden alias `--auto-approve`):
+
+- **Deletes:** only when the plan contains **deletes**. No deletes →
+  no prompt, ever.
+- **Non-local context:** only when the context's server is neither
+  localhost nor RFC1918 (see
+  [Security model](../concepts/security-model.md#context-trust-proving-where-you-are-pointing)).
+  Local clusters never prompt.
+
+In CI (non-interactive stdin) both refuse instead of guessing — pass
+`--yes`.
 
 ### What happens if I hit Ctrl-C mid-apply?
 

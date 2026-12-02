@@ -64,8 +64,10 @@ Deleting `.afon/` is always safe: everything in it is a cache.
 Declared as `spec.target.namespace` in the flow (or required by the k8s
 driver). Rules:
 
-- `apply` and `rollback` **auto-create** it if missing — created plain,
-  with no labels added by Afon.
+- `apply` and `rollback` **auto-create** it only with
+  `--create-namespace` — created plain, with no labels added by Afon.
+  Without the flag they refuse a missing namespace (the error names the
+  `kubectl create namespace …` remedy).
 - `plan`, `validate`, `status`, `history` **never create** anything.
   `plan` against a missing namespace fails fast with
   `create it before applying`.

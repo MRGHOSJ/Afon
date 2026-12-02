@@ -208,8 +208,8 @@ spec:
 	if !ok {
 		t.Fatalf("no v3 record")
 	}
-	if rec.Trigger != release.TriggerRollback {
-		t.Errorf("trigger = %q, want rollback", rec.Trigger)
+	if rec.Trigger != release.TriggerAuto {
+		t.Errorf("trigger = %q, want auto (automatic failure rollback)", rec.Trigger)
 	}
 	if rec.RolledBackTo != 1 {
 		t.Errorf("rolledBackTo = %d, want 1", rec.RolledBackTo)

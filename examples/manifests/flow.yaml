@@ -1,6 +1,6 @@
 # Raw hand-written Kubernetes YAML: render the files, then apply.
 # Requires a cluster: afon plan/apply --driver k8s --context <yours>
-# (apply auto-creates the target namespace).
+# (pass --create-namespace if the target namespace does not exist yet).
 apiVersion: afon.dev/flow/v1
 kind: Flow
 metadata:

@@ -8,11 +8,12 @@ actually print them.
 ### `create it before applying`
 
 **Where:** `afon plan --driver k8s` against a namespace that doesn't
-exist yet.
+exist yet (also `apply`/`rollback` without `--create-namespace`).
 **Why:** plan never creates anything (read-only contract); it fails fast
-instead of planning into a void.
-**Fix:** either run `afon apply` (it auto-creates the target namespace
-before its internal plan), or pre-create it:
+instead of planning into a void. Creating the target namespace is
+opt-in — running `apply` alone does not create it.
+**Fix:** either pass `--create-namespace` to `apply`/`rollback`, or
+pre-create it:
 
 ```bash
 kubectl create namespace <name>

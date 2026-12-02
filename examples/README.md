@@ -27,8 +27,8 @@ placeholder rule above because CI runs it for real.
 # No cluster needed:
 afon plan -f examples/fake-driver/flow.yaml
 
-# Against a local k3d / kind / k3s cluster (apply auto-creates the
-# target namespace; plan against a fresh namespace needs it to exist):
+# Against a local k3d / kind / k3s cluster (pass --create-namespace
+# if the target namespace does not exist yet; plan never creates):
 afon render -f examples/hello-app/flow.yaml
 afon plan   -f examples/manifests/flow.yaml --driver k8s --context k3d-dev
 afon apply  -f examples/manifests/flow.yaml --driver k8s --context k3d-dev

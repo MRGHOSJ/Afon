@@ -137,12 +137,16 @@ func (d *Driver) prepare(owner driver.Owner, o driver.Object) (schema.GroupVersi
 
 // checkNamespace fails fast, with a human message, when the target
 // namespace is missing: manifests are rendered with the namespace
-// injected, so a missing namespace means nobody created it yet.
+// injected, so a missing namespace means nobody created it yet. The
+// message names both remedies — the kubectl command and apply's
+// opt-in --create-namespace flag.
 func (d *Driver) checkNamespace(ctx context.Context) error {
 	_, err := d.dyn.Resource(nsGVR).Get(ctx, d.namespace, metav1.GetOptions{})
 	switch {
 	case apierrors.IsNotFound(err):
-		return fmt.Errorf("target namespace %q does not exist; create it before applying", d.namespace)
+		return fmt.Errorf("target namespace %q does not exist; create it before applying "+
+			"(kubectl create namespace %s, or pass --create-namespace to apply/rollback)",
+			d.namespace, d.namespace)
 	case err != nil:
 		return fmt.Errorf("checking namespace %q: %w", d.namespace, err)
 	}

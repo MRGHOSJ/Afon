@@ -32,9 +32,11 @@ func RollbackPlan(ctx context.Context, cf *CompiledFlow, backend release.Backend
 
 // Rollback re-applies release seq's recorded manifests through the
 // normal apply path: per-node plan and prune, readiness waiting, and
-// one new release record — trigger rollback, rolledBackTo seq — so
-// history stays append-only. The flow file's current content never
-// participates; the recorded manifests are the ground truth.
+// one new release record — trigger rollback (or the caller's explicit
+// trigger, e.g. release.TriggerAuto for automatic failure rollbacks),
+// rolledBackTo seq — so history stays append-only. The flow file's
+// current content never participates; the recorded manifests are the
+// ground truth.
 func Rollback(ctx context.Context, cf *CompiledFlow, store Store, d driver.Driver, seq int, opts ExecutorOptions) (*RunResult, error) {
 	rec, err := rollbackRecord(ctx, cf, opts.Backend, seq)
 	if err != nil {
@@ -44,7 +46,9 @@ func Rollback(ctx context.Context, cf *CompiledFlow, store Store, d driver.Drive
 	if err != nil {
 		return nil, err
 	}
-	opts.Trigger = release.TriggerRollback
+	if opts.Trigger == "" {
+		opts.Trigger = release.TriggerRollback
+	}
 	opts.RolledBackTo = seq
 	return Apply(ctx, synth, store, d, opts)
 }

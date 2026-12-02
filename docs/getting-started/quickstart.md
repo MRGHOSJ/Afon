@@ -118,7 +118,7 @@ summary: 1 cached, 1 create
 
 > If the target namespace does not exist yet, `plan` fails fast with
 > `create it before applying` — that is deliberate (plan never creates).
-> `apply` will create it for you, or run
+> `apply --create-namespace` will create it for you, or run
 > `kubectl create namespace hello-app` first.
 
 ### 5. Apply
@@ -127,9 +127,10 @@ summary: 1 cached, 1 create
 afon apply -f examples/hello-app/flow.yaml --driver k8s --context k3d-dev
 ```
 
-Afon re-plans internally, creates the namespace if needed, applies the
-objects with server-side apply, **waits for readiness**, and writes a
-release record.
+Afon re-plans internally, applies the objects with server-side apply,
+**waits for readiness**, and writes a release record. If the namespace
+doesn't exist yet, add `--create-namespace` (or pre-create it with
+`kubectl`).
 
 ```bash
 kubectl get deploy,svc -n hello-app

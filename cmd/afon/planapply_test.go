@@ -235,9 +235,9 @@ func withAutoApprove(t *testing.T, v bool) {
 }
 
 // TestConfirmDeletes pins the prompt contract: no deletes → no
-// interaction; deletes on a non-TTY refuse naming --auto-approve;
-// --auto-approve skips the prompt; a TTY prompt (stderr, stdout clean)
-// proceeds only on y/yes, everything else aborts.
+// interaction; deletes on a non-TTY refuse naming --yes; --yes (or its
+// alias --auto-approve) skips the prompt; a TTY prompt (stderr,
+// stdout clean) proceeds only on y/yes, everything else aborts.
 func TestConfirmDeletes(t *testing.T) {
 	t.Run("no deletes proceeds without interaction", func(t *testing.T) {
 		withTTY(t, false)
@@ -256,8 +256,8 @@ func TestConfirmDeletes(t *testing.T) {
 		withTTY(t, false)
 		withAutoApprove(t, false)
 		stdout, stderr, err := captureStdoutStderr(t, func() error { return confirmDeletes(deletePlan(2)) })
-		if err == nil || !strings.Contains(err.Error(), "--auto-approve") || !strings.Contains(err.Error(), "not interactive") {
-			t.Errorf("err = %v, want non-interactive refusal naming --auto-approve", err)
+		if err == nil || !strings.Contains(err.Error(), "--yes") || !strings.Contains(err.Error(), "not interactive") {
+			t.Errorf("err = %v, want non-interactive refusal naming --yes", err)
 		}
 		if !strings.Contains(err.Error(), "2 delete(s)") {
 			t.Errorf("err = %v, want the delete count", err)
@@ -276,6 +276,19 @@ func TestConfirmDeletes(t *testing.T) {
 		}
 		if stdout != "" || stderr != "" {
 			t.Errorf("auto-approve interacted: stdout=%q stderr=%q", stdout, stderr)
+		}
+	})
+
+	t.Run("yes skips the prompt", func(t *testing.T) {
+		withTTY(t, false)
+		withAutoApprove(t, false)
+		withYes(t, true)
+		stdout, stderr, err := captureStdoutStderr(t, func() error { return confirmDeletes(deletePlan(1)) })
+		if err != nil {
+			t.Fatalf("err = %v, want nil", err)
+		}
+		if stdout != "" || stderr != "" {
+			t.Errorf("--yes interacted: stdout=%q stderr=%q", stdout, stderr)
 		}
 	})
 
@@ -332,12 +345,30 @@ func (e *ensDriver) EnsureNamespace(_ context.Context, name string) error {
 	return e.err
 }
 
-// ensureTargetNamespace type-asserts the optional capability: drivers
-// without it are a no-op (the fake driver manages no namespaces), a
-// driver with it receives the namespace, and a capability failure
-// propagates to the caller.
+// ensureTargetNamespace gates on --create-namespace first: without the
+// flag no driver capability is consulted (creating a namespace is
+// opt-in), and with it the type-asserted optional capability behaves —
+// drivers without it are a no-op (the fake driver manages no
+// namespaces), a driver with it receives the namespace, and a
+// capability failure propagates to the caller.
 func TestEnsureTargetNamespace(t *testing.T) {
 	ctx := context.Background()
+
+	old := flagCreateNamespace
+	t.Cleanup(func() { flagCreateNamespace = old })
+
+	t.Run("flag off never calls the capability", func(t *testing.T) {
+		flagCreateNamespace = false
+		e := &ensDriver{}
+		if err := ensureTargetNamespace(ctx, e, "demo"); err != nil {
+			t.Fatalf("must be a no-op, got: %v", err)
+		}
+		if len(e.called) != 0 {
+			t.Fatalf("called = %v, want no calls without --create-namespace", e.called)
+		}
+	})
+
+	flagCreateNamespace = true
 
 	if err := ensureTargetNamespace(ctx, bareDriver{}, "demo"); err != nil {
 		t.Fatalf("capability-less driver must be a no-op, got: %v", err)

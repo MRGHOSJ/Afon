@@ -73,10 +73,12 @@ Consequences worth knowing:
 - Things may differ between your `plan` and the `apply` that follows
   (someone else changed the cluster; a ref moved).
 - `plan` against a **missing namespace** fails fast with
-  `create it before applying` — plan never creates. `apply` **does**
-  create the target namespace first (it runs `ensure` before its internal
-  plan), so `apply` works on a fresh namespace while `plan` doesn't.
-  See [Security model](security-model.md).
+  `create it before applying` — plan never creates. `apply` refuses the
+  same way by default; **`apply --create-namespace`** (or
+  `rollback --create-namespace`) creates the target namespace first (it
+  runs `ensure` before its internal plan), so an explicit flag is the
+  only thing that makes `apply` work on a fresh namespace. See
+  [Security model](security-model.md).
 
 ## Confirmation
 
@@ -87,8 +89,8 @@ When a plan contains **deletes** (pruned objects or replaced resources),
 Plan contains 2 delete(s). Apply? [y/N]:
 ```
 
-`--auto-approve` skips the prompt (CI). A plan with no deletes never
-prompts.
+`--yes` skips the prompt (CI; `--auto-approve` is its hidden alias). A
+plan with no deletes never prompts.
 
 ## Machine-readable plans
 

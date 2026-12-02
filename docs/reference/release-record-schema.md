@@ -19,7 +19,7 @@ silently reading a future format is worse than failing.
 | `flow` | string | yes | Flow name (`metadata.name`) |
 | `sequence` | int ≥ 1 | yes | Release number (`v1`, `v2`, …), assigned by `Start` |
 | `status` | enum | yes | `pending` \| `succeeded` \| `failed` \| `rolledback` |
-| `trigger` | enum | yes | `manual` \| `rollback` \| `auto` (`auto` reserved; never emitted by v1) |
+| `trigger` | enum | yes | `manual` (explicit apply) \| `rollback` (explicit rollback) \| `auto` (automatic failure rollback) |
 | `previousSequence` | int | no | Sequence this record succeeded (set by the backend) |
 | `rolledBackTo` | int | no | On rollback records: the sequence replayed (must be `1..sequence-1`) |
 | `startedAt` | timestamp | yes | When the record was reserved (before any node runs) |

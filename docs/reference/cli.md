@@ -104,6 +104,9 @@ clobbered without `--force`.
 
 Side-effect-free by construction. May call `git ls-remote` to resolve
 cache inputs (network failures degrade to `will-run` with the reason).
+Against a non-local context it prints one stderr warning naming the
+server — only `apply`/`rollback` gate on it (see
+[Security model](../concepts/security-model.md#context-trust-proving-where-you-are-pointing)).
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -139,14 +142,15 @@ and prompts before deletes.
 | Flag | Default | Meaning |
 |---|---|---|
 | `--show-rendered` | off | Print known action outputs to stderr before executing |
-| `--auto-approve` | off | Skip the delete-confirmation prompt |
+| `--yes` | off | Confirm all prompts: non-local context trust and deletes (hidden alias: `--auto-approve`) |
 | `--no-wait` | off | Do not wait for created/updated objects to become ready |
 | `--wait-timeout` | `5m` | Readiness wait limit (`0` = wait indefinitely) |
+| `--create-namespace` | off | Create the target namespace when missing (default: refuse, naming the `kubectl` remedy) |
 | `--takeover` | off | Supersede a **stale** (>10 min) pending record; fresh ones still block |
 
 ```bash
 afon apply -f flow.yaml --driver k8s --context k3d-dev
-afon apply -f flow.yaml --driver k8s --context k3d-dev --auto-approve --no-wait
+afon apply -f flow.yaml --driver k8s --context k3d-dev --yes --no-wait
 ```
 
 Failure semantics: a failed node halts scheduling; with
@@ -214,9 +218,10 @@ records the result as a **new** release (append-only). Requires
 | Flag | Default | Meaning |
 |---|---|---|
 | `--to` | *previous release* | Release sequence to replay (see `history`) |
-| `--auto-approve` | off | Skip the delete-confirmation prompt |
+| `--yes` | off | Confirm all prompts: non-local context trust and deletes (hidden alias: `--auto-approve`) |
 | `--no-wait` | off | Do not wait for restored objects to become ready |
 | `--wait-timeout` | `5m` | Readiness wait limit (`0` = wait indefinitely) |
+| `--create-namespace` | off | Create the target namespace when missing (default: refuse, naming the `kubectl` remedy) |
 | `--takeover` | off | Supersede a stale pending record |
 
 ```bash
@@ -239,6 +244,8 @@ schema changes, or other effects outside the cluster.
 - `--force-conflicts` affects plan dry-runs too (the plan must reflect
   what apply would do).
 - `--no-prune` affects plan and apply symmetrically.
-- `--auto-approve` is a no-op when the plan contains no deletes.
+- `--yes` pre-approves **every** prompt (non-local context trust and
+  deletes); `--auto-approve` is a hidden alias of it. With no deletes
+  and a local context, neither is needed.
 - `--takeover` only crosses the 10-minute stale-pending window; fresh
   pending records always block (concurrency guard).

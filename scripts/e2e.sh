@@ -301,24 +301,25 @@ cat "$APPLY2"
 [ "$rc" -ne 0 ] || fail "broken apply unexpectedly succeeded"
 assert_contains "$APPLY2" "rolling back to release 1" "auto-rollback notice"
 
-step "history: v1 succeeded, v2 failed, v3 succeeded via rollback"
+step "history: v1 succeeded, v2 failed, v3 succeeded via auto-rollback"
 # The rollback re-applies the good release and records its own entry:
-# status succeeded, trigger rollback (see rollback_test.go - Status is
-# succeeded, Trigger and RolledBackTo mark the restore).
+# status succeeded, trigger auto — the automatic failure rollback (see
+# rollback_test.go - Status is succeeded, Trigger and RolledBackTo mark
+# the restore).
 HISTORY="$LOG_DIR/5-history.txt"
 "$AFON" history -f "$FLOW" --driver k8s --context "$CONTEXT" \
   >"$HISTORY" 2>&1 || { cat "$HISTORY" >&2; fail "afon history"; }
 cat "$HISTORY"
 assert_contains "$HISTORY" "^1[ ]+succeeded" "history row 1 succeeded"
 assert_contains "$HISTORY" "^2[ ]+failed" "history row 2 failed"
-assert_contains "$HISTORY" "^3[ ]+succeeded[ ]+rollback" "history row 3 rollback restore succeeded"
+assert_contains "$HISTORY" "^3[ ]+succeeded[ ]+auto" "history row 3 auto-rollback succeeded"
 
-step "status against the rollback release (live == restored v1)"
+step "status against the auto-rollback release (live == restored v1)"
 STATUS="$LOG_DIR/6-status.txt"
 "$AFON" status -f "$FLOW" --driver k8s --context "$CONTEXT" \
   >"$STATUS" 2>&1 || { cat "$STATUS" >&2; fail "afon status"; }
 cat "$STATUS"
-assert_contains "$STATUS" "release v3: succeeded \(rollback" "status names v3 as rollback restore"
+assert_contains "$STATUS" "release v3: succeeded \(auto" "status names v3 as auto-rollback restore"
 # 5 = 2 Deployments + 2 Services + 1 Ingress, the full example
 # inventory (matches history's OBJECTS column).
 assert_contains "$STATUS" "^  ok 5$" "status reports all 5 objects ok"

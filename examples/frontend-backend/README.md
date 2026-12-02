@@ -39,8 +39,8 @@ KEEP_CLUSTER=1 bash scripts/e2e.sh
 
 ## Notes
 
-- Plan against a fresh namespace needs it to exist first; `apply`
-  creates it.
+- Plan against a fresh namespace needs it to exist first; pass
+  `--create-namespace` to `apply` to have it created for you.
 - The Ingress status assertion accepts any non-empty ip-or-hostname —
   the vendored controller publishes `localhost`.
 - Manual run from a Windows host: use WSL2 (Docker Desktop with the

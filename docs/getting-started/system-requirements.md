@@ -45,7 +45,8 @@ Afon needs, at minimum:
 
 - **Target namespace:** full CRUD + `watch` on the objects in your flow
   (server-side apply, readiness watching, pruning), plus `get/list/create`
-  on `namespaces` (apply auto-creates a missing target namespace).
+  on `namespaces` (`apply --create-namespace` creates a missing target
+  namespace).
 - **Build namespace** (default `afon-build`, created automatically with
   Pod Security `baseline` labels): create/get/list/delete for Jobs and Pods,
   so `image-build` can run its throwaway builder.
@@ -68,7 +69,10 @@ Jobs run in your cluster (kaniko), not on your machine.
 Works in any terminal. Interactive features used today:
 
 - **Delete confirmation prompt** on `apply`/`rollback` when the plan
-  contains deletes (skip with `--auto-approve`).
+  contains deletes (skip with `--yes`).
+- **Context confirmation prompt** on `apply`/`rollback` when the
+  context's server is non-local (skip with `--yes`, or trust the
+  context in `~/.afon/trusted-contexts`).
 - **Ctrl-C** cancels cleanly: in-flight nodes get `cancelled`, the release
   record becomes terminal `failed`, and the process exits **1**.
 

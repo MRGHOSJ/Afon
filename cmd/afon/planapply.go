@@ -21,31 +21,32 @@ import (
 	"github.com/MRGHOSJ/afon/pkg/release"
 	"github.com/MRGHOSJ/afon/pkg/schema"
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 	"k8s.io/client-go/kubernetes"
 )
 
 var (
-	flagDriver         string
-	flagStateDir       string
-	flagParallelism    int
-	flagForceConflicts bool
-	flagNoPrune        bool
-	flagShowRendered   bool
-	flagAutoApprove    bool
-	flagNoWait         bool
-	flagWaitTimeout    time.Duration
-	flagTakeover       bool
+	flagDriver          string
+	flagStateDir        string
+	flagParallelism     int
+	flagForceConflicts  bool
+	flagNoPrune         bool
+	flagShowRendered    bool
+	flagAutoApprove     bool
+	flagYes             bool
+	flagNoWait          bool
+	flagWaitTimeout     time.Duration
+	flagTakeover        bool
+	flagCreateNamespace bool
 )
 
-// stdinIsTerminal reports whether stdin is an interactive terminal.
-// It is a variable so tests can inject a TTY (or a pipe) without
-// touching the real process stdin.
+// stdinIsTerminal reports whether stdin is an interactive terminal —
+// a real one (console/pty probe), so /dev/null and pipes both count as
+// non-interactive: ModeCharDevice alone would misread a redirected
+// /dev/null as a TTY. It is a variable so tests can inject a TTY (or a
+// pipe) without touching the real process stdin.
 var stdinIsTerminal = func() bool {
-	info, err := os.Stdin.Stat()
-	if err != nil {
-		return false
-	}
-	return info.Mode()&os.ModeCharDevice != 0
+	return term.IsTerminal(int(os.Stdin.Fd()))
 }
 
 // notifyContext wraps context cancellation in a signal handler (SIGINT /
@@ -87,12 +88,17 @@ func newApplyCmd() *cobra.Command {
 	addFlowFlags(cmd)
 	cmd.Flags().BoolVar(&flagShowRendered, "show-rendered", false,
 		"print each known action output from the plan to stderr before executing")
+	cmd.Flags().BoolVar(&flagYes, "yes", false,
+		"confirm all prompts without asking (non-local context trust and delete confirmation)")
 	cmd.Flags().BoolVar(&flagAutoApprove, "auto-approve", false,
-		"skip the delete-confirmation prompt (no effect when the plan has no deletes)")
+		"alias of --yes (hidden)")
+	_ = cmd.Flags().MarkHidden("auto-approve")
 	cmd.Flags().BoolVar(&flagNoWait, "no-wait", false,
 		"do not wait for created/updated objects to become ready")
 	cmd.Flags().DurationVar(&flagWaitTimeout, "wait-timeout", 5*time.Minute,
 		"how long to wait for created/updated objects to become ready (0 = wait indefinitely)")
+	cmd.Flags().BoolVar(&flagCreateNamespace, "create-namespace", false,
+		"create the flow's target namespace when it is missing (default: refuse and name the kubectl remedy)")
 	cmd.Flags().BoolVar(&flagTakeover, "takeover", false,
 		"supersede a stale pending release record (probable crashed run); fresh pending records still block")
 	return cmd
@@ -116,15 +122,17 @@ func addFlowFlags(cmd *cobra.Command) {
 // so nobody mistakes a fake apply for a real one. The k8s driver needs
 // the flow's target namespace (it manages exactly one) and a context
 // that --context and target.context agree on; it then banners which
-// cluster and namespace it is about to touch, after the kubeconfig
-// loads and before any connection is attempted. The returned context
-// name (empty for fake) feeds the plan header. The release backend
-// (k8s only; nil for fake) shares the driver's client and namespace,
-// scoped to flowName — plan prunes inventory through it, apply writes
-// records and prunes inventory through it. The returned build runner
-// (k8s only; nil for fake) is what apply attaches as the cluster for
-// image-build Nodes — one kubeconfig load feeds both clients.
-func buildDriver(stateDir string, target schema.Target, flowName string) (driver.Driver, *build.Runner, string, release.Backend, error) {
+// cluster and namespace it is about to touch, runs the caller's
+// context gate (see contextGate — trust is checked here, after the
+// kubeconfig loads and before the first connection), and only then
+// builds discovery. The returned context name (empty for fake) feeds
+// the plan header. The release backend (k8s only; nil for fake) shares
+// the driver's client and namespace, scoped to flowName — plan prunes
+// inventory through it, apply writes records and prunes inventory
+// through it. The returned build runner (k8s only; nil for fake) is
+// what apply attaches as the cluster for image-build Nodes — one
+// kubeconfig load feeds both clients.
+func buildDriver(stateDir string, target schema.Target, flowName string, gate contextGate) (driver.Driver, *build.Runner, string, release.Backend, error) {
 	switch flagDriver {
 	case "fake":
 		fmt.Fprintln(os.Stderr, "fake driver: no cluster is touched")
@@ -143,6 +151,9 @@ func buildDriver(stateDir string, target schema.Target, flowName string) (driver
 			return nil, nil, "", nil, kubeconfigError(err)
 		}
 		fmt.Fprintf(os.Stderr, "k8s driver: context=%s namespace=%s\n", ctxName, target.Namespace)
+		if err := gate.run(ctxName, restCfg.Host); err != nil {
+			return nil, nil, "", nil, err
+		}
 		d, err := k8s.NewFromConfig(restCfg, target.Namespace, flagForceConflicts, !flagNoPrune)
 		if err != nil {
 			return nil, nil, "", nil, err
@@ -175,12 +186,18 @@ func clusterValue(r *build.Runner) any {
 }
 
 // ensureTargetNamespace creates the flow's target namespace when the
-// driver supports it (k8s) — called only from apply and rollback, the
-// mutating commands, before any release record or object is written.
-// Plan, validate, status and history never call it, so they stay
-// side-effect-free. Drivers without the capability (fake) need no
-// namespace.
+// driver supports it (k8s) and --create-namespace is set — called only
+// from apply and rollback, the mutating commands, before any release
+// record or object is written. Without the flag it is a no-op: a
+// missing namespace then fails the plan phase with a message naming
+// the kubectl remedy (creating namespaces is opt-in, never a side
+// effect of running apply). Plan, validate, status and history never
+// call it, so they stay side-effect-free. Drivers without the
+// capability (fake) need no namespace.
 func ensureTargetNamespace(ctx context.Context, d driver.Driver, ns string) error {
+	if !flagCreateNamespace {
+		return nil
+	}
 	ens, ok := d.(driver.NamespaceEnsurer)
 	if !ok {
 		return nil
@@ -243,7 +260,7 @@ func runPlan(ctx context.Context) error {
 	if err := warnStaleMaterialized(cf); err != nil {
 		return err
 	}
-	d, _, ctxName, backend, err := buildDriver(stateDir, cf.Target, cf.Name)
+	d, _, ctxName, backend, err := buildDriver(stateDir, cf.Target, cf.Name, gateWarn)
 	if err != nil {
 		return err
 	}
@@ -274,12 +291,17 @@ func runApply(ctx context.Context) error {
 	if err := warnStaleMaterialized(cf); err != nil {
 		return err
 	}
-	d, runner, ctxName, backend, err := buildDriver(stateDir, cf.Target, cf.Name)
+	// gateConfirm runs inside buildDriver, after the kubeconfig load
+	// and before the first connection: mutating a cluster we cannot
+	// prove local needs an explicit --yes (or the interactive prompt).
+	d, runner, ctxName, backend, err := buildDriver(stateDir, cf.Target, cf.Name, gateConfirm)
 	if err != nil {
 		return err
 	}
 	// Before BuildPlanOpts: apply re-plans internally, and the plan
-	// phase refuses a missing target namespace — create it first.
+	// phase refuses a missing target namespace — create it first when
+	// --create-namespace is set (otherwise the plan's refusal names
+	// the kubectl remedy).
 	if err := ensureTargetNamespace(ctx, d, cf.Target.Namespace); err != nil {
 		return err
 	}
@@ -334,8 +356,10 @@ func runApply(ctx context.Context) error {
 
 // maybeAutoRollback runs the onFailure: rollback path after apply: a
 // failed node declaring it arms a replay of the previous restorable
-// release, announced on stderr. The automatic path deliberately skips
-// the delete-confirmation prompt (the run already failed — there is no
+// release, announced on stderr. The record it writes carries trigger
+// auto (vs the operator's manual rollback) so the audit trail tells
+// the two apart. The automatic path deliberately skips the
+// delete-confirmation prompt (the run already failed — there is no
 // interactive plan to confirm) and prints its own results after the
 // apply's. Returns nil when no rollback is due.
 func maybeAutoRollback(ctx context.Context, cf *engine.CompiledFlow, store engine.Store, d driver.Driver, backend release.Backend, res *engine.RunResult) error {
@@ -352,6 +376,7 @@ func maybeAutoRollback(ctx context.Context, cf *engine.CompiledFlow, store engin
 		Wait:        !flagNoWait,
 		WaitTimeout: flagWaitTimeout,
 		Backend:     backend,
+		Trigger:     release.TriggerAuto,
 		Takeover:    flagTakeover,
 		Prune:       !flagNoPrune,
 	})
@@ -418,15 +443,16 @@ func warnStaleMaterialized(cf *engine.CompiledFlow) error {
 // mixed create+delete batch is one "delete" entry in the summary but
 // several dead objects, and the prompt must never undercount those.
 // Non-interactive stdin (pipes, CI) refuses instead of guessing: the
-// operator opts in with --auto-approve. The prompt goes to stderr so
-// -o json stdout stays a single clean document.
+// operator opts in with --yes (or its hidden alias --auto-approve).
+// The prompt goes to stderr so -o json stdout stays a single clean
+// document.
 func confirmDeletes(p *engine.Plan) error {
 	n := p.DeleteObjectCount()
-	if n == 0 || flagAutoApprove {
+	if n == 0 || approved() {
 		return nil
 	}
 	if !stdinIsTerminal() {
-		return fmt.Errorf("plan contains %d delete(s) and stdin is not interactive; pass --auto-approve to apply without confirmation", n)
+		return fmt.Errorf("plan contains %d delete(s) and stdin is not interactive; pass --yes to apply without confirmation", n)
 	}
 	fmt.Fprintf(os.Stderr, "plan deletes %d object(s); apply these changes? [y/N] ", n)
 	line, err := bufio.NewReader(os.Stdin).ReadString('\n')

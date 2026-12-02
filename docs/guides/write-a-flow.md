@@ -152,7 +152,7 @@ afon apply -f flow.yaml --driver k8s --context k3d-dev
 | `unknown output "shas" of node "build"` | Typo'd output | Use a declared output (`digest`, `ref`, …) |
 | `dependency cycle: a → b → a` | Cyclic refs/needs | Break the cycle |
 | `image must not include a tag` | Tag in `image-build` config | Tagless by design — the tag is the git SHA |
-| `create it before applying` (plan, k8s) | Target namespace missing | `kubectl create namespace …` or just `apply` (it creates it) |
+| `create it before applying` (plan, k8s) | Target namespace missing | `kubectl create namespace …` or `apply --create-namespace` |
 | `ref must not contain whitespace` | Space in git ref | Fix the ref |
 
 Error positions are real: `flow.yaml:12:9: unknown field "path"` points

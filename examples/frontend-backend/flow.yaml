@@ -5,7 +5,8 @@
 # verbatim and hashes it locally, so the images rendered below are
 # exactly the tags scripts/e2e.sh builds and `kind load docker-image`s.
 # Requires a cluster: afon plan/apply --driver k8s --context <yours>
-# (plan needs the target namespace to exist; apply creates it).
+# (plan needs the target namespace to exist; apply --create-namespace
+# creates it).
 apiVersion: afon.dev/flow/v1
 kind: Flow
 metadata:

@@ -4,6 +4,26 @@ This page collects the guarantees Afon makes about credentials, namespaces,
 ownership, and output — the things you need to trust before pointing it at
 a real cluster.
 
+## Context trust: proving where you are pointing
+
+Mutating commands gate on **where the context leads**, decided from the
+context's server URL — never its name (a kubeconfig can rename anything):
+
+- **Local servers pass silently** — `localhost`, loopback, and
+  RFC1918/ULA addresses (what kind/k3d/minikube hand out).
+- **Anything else needs an explicit yes.** `apply` and `rollback`
+  against a non-local server prompt on a TTY and refuse on
+  non-interactive stdin, naming the context, the server URL, and both
+  ways out: pass `--yes`, or list the context name in
+  `~/.afon/trusted-contexts` (one name per line, `#` comments).
+- **`plan` never refuses** — it prints one stderr warning naming the
+  non-local server; the gate lives where mutation happens.
+- Read-only commands (`status`, `history`, `inspect`) check nothing:
+  they change no cluster state.
+
+`--yes` also skips the delete-confirmation prompt (`--auto-approve` is
+its hidden alias), so CI needs exactly one flag.
+
 ## Secrets: referenced by name, never read
 
 **Afon never reads the contents of Secrets you create.**
@@ -25,13 +45,16 @@ Afon's data, not yours.
 
 | Namespace | Created by | Labels |
 |---|---|---|
-| **Target** (`spec.target.namespace`) | `apply` and `rollback` only — plain, no labels added | none added (existing labels untouched) |
+| **Target** (`spec.target.namespace`) | `apply`/`rollback` **with `--create-namespace`** only — plain, no labels added | none added (existing labels untouched) |
 | **Build** (default `afon-build`) | the `image-build` runner, on demand | `pod-security.kubernetes.io/{audit,enforce,warn}=baseline` |
 
 Hard rules:
 
 - **Existing namespaces are never modified.** Afon does not add labels or
   annotations to a namespace it didn't create.
+- **Creating the target namespace is opt-in:** `apply`/`rollback` refuse a
+  missing namespace unless `--create-namespace` is passed (the error names
+  the `kubectl create namespace …` remedy too).
 - **`plan`, `validate`, `status`, `history` create nothing** — plan fails
   fast on a missing namespace with `create it before applying`.
 - **Forbidden is terminal:** if the namespace create is denied by RBAC,
@@ -89,7 +112,7 @@ not half-manage cluster scope.
 | Area | Operations Afon needs |
 |---|---|
 | Target namespace objects | server-side apply (create/patch), get/list/watch (diff, wait, prune) |
-| Namespaces | get, create (auto-create path only) |
+| Namespaces | get, create (only with `--create-namespace` or the build path) |
 | Build namespace | create/get/list/delete Jobs; get/list/watch Pods; get Events (error surfacing) |
 | Release Secrets (target ns) | get/list/create/update/patch/delete — Afon's own records |
 

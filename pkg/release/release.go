@@ -59,11 +59,12 @@ type Trigger string
 const (
 	// TriggerManual is an explicit afon apply.
 	TriggerManual Trigger = "manual"
-	// TriggerAuto is reserved for flows initiated by automation
-	// (a serve/webhook path); v1 never emits it.
+	// TriggerAuto marks automatic failure rollbacks — the onFailure:
+	// rollback path — so the audit trail distinguishes them from an
+	// operator-run rollback.
 	TriggerAuto Trigger = "auto"
-	// TriggerRollback marks records written by rollback, whether the
-	// operator asked for it or onFailure: rollback fired it.
+	// TriggerRollback marks records written by a manual rollback the
+	// operator asked for (afon rollback).
 	TriggerRollback Trigger = "rollback"
 )
 

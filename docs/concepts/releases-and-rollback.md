@@ -29,8 +29,8 @@ afon.release.<flow-name>.v<sequence>
 | `failed` | The run failed or was cancelled (Ctrl-C). Partial state is *inventoried* (live objects it touched are claimed so a later rollback can prune them); manifests stay success-only. |
 | `rolledback` | A rollback replay completed; `rolledBackTo` names the sequence it replayed. |
 
-Triggers: `manual` (explicit apply), `rollback` (explicit or automatic),
-`auto` (reserved for future automation).
+Triggers: `manual` (explicit apply), `rollback` (explicit rollback),
+`auto` (automatic failure rollback after a failed node).
 
 **Append-only:** a rollback never edits history — it writes a *new*
 record naming what it replayed. The newest 10 records per flow are kept.
@@ -113,10 +113,10 @@ afon rollback -f flow.yaml --driver k8s --context <ctx> --to 5   # replay v5
 ```
 
 When this node fails (including a failed readiness wait), the engine
-automatically rolls back to the previous release and records it — the run
-prints `rolling back to release N`. The default behavior without the
-field is `halt`: stop scheduling, record `failed`, leave state as-is for
-you to inspect.
+automatically rolls back to the previous release and records it with
+`trigger: auto` — the run prints `rolling back to release N`. The
+default behavior without the field is `halt`: stop scheduling, record
+`failed`, leave state as-is for you to inspect.
 
 ## What failed records are for
 

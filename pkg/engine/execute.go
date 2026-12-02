@@ -30,8 +30,9 @@ type ExecutorOptions struct {
 	// no records exist). A backend outage other than concurrency
 	// degrades to a warning — apply never depends on record-keeping.
 	Backend release.Backend
-	// Trigger labels the record: "" defaults to manual; rollback paths
-	// pass release.TriggerRollback.
+	// Trigger labels the record: "" defaults to manual; Rollback
+	// paths default to release.TriggerRollback, and the automatic
+	// failure-rollback path passes release.TriggerAuto.
 	Trigger release.Trigger
 	// Takeover lets the record's Start supersede a stale pending
 	// record (CLI --takeover). Fresh pending records still block.
