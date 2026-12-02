@@ -155,6 +155,33 @@ type NamespaceEnsurer interface {
 	EnsureNamespace(ctx context.Context, name string) error
 }
 
+// Locker is an optional driver capability: an exclusive lock guarding
+// runs against the driver's target. The engine type-asserts Driver to
+// Locker before reserving a release record, so a concurrent apply on
+// the same target refuses without leaving a history row; drivers
+// without the capability run unguarded.
+type Locker interface {
+	// Lock acquires the target's exclusive lock. flow names the
+	// applying flow for holder reporting; the lock covers the whole
+	// target, so concurrent flows on one target serialize too.
+	// Implementations may wait out a holder they expect to end soon,
+	// bounded by ctx, but must return *ErrLockHeld for a holder they
+	// will not wait for — never block past ctx. A held LockSession
+	// must be Released; the engine defers Release on every path, so
+	// Release must tolerate being called more than once.
+	Lock(ctx context.Context, flow string) (LockSession, error)
+}
+
+// LockSession is a held Locker lock.
+type LockSession interface {
+	// Release frees the lock. It is safe to call more than once
+	// (the engine's defer also runs on failure paths): later calls
+	// return the first call's result. A failed Release must not
+	// wedge the target — implementations rely on process exit or
+	// lease expiry to reclaim a lock whose Release never ran.
+	Release(ctx context.Context) error
+}
+
 // ErrForeignOwner reports a desired object whose live instance carries
 // ownership for a different flow or node. Plan refuses instead of
 // adopting or clobbering it (design §4). Flow and Node are the owners
@@ -172,6 +199,23 @@ func (e *ErrForeignOwner) Error() string {
 	}
 	return fmt.Sprintf("%s is owned by flow %q node %q; refusing to manage it from another owner",
 		id, e.Flow, e.Node)
+}
+
+// ErrLockHeld reports another apply's exclusive lock on the same
+// target. The engine refuses on it before reserving a release
+// sequence, so the losing run leaves no history row (design rule 6).
+// Holder is the flow recorded as holding the lock when the
+// implementation can read one; "" means the lock records no holder
+// (the file lock does not).
+type ErrLockHeld struct {
+	Holder string
+}
+
+func (e *ErrLockHeld) Error() string {
+	if e.Holder != "" {
+		return fmt.Sprintf("another apply is in progress: target lock held by flow %q", e.Holder)
+	}
+	return "another apply is in progress: target lock is held"
 }
 
 // ErrConflict reports an SSA field conflict: another field manager owns
