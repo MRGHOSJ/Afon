@@ -80,6 +80,7 @@ func runRollback(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	targets := []engine.Target{{Name: ctxName, Driver: d, Context: ctxName}}
 	if err := ensureTargetNamespace(ctx, d, cf.Target.Namespace); err != nil {
 		return err
 	}
@@ -98,7 +99,7 @@ func runRollback(ctx context.Context) error {
 	// Plan first (dry run), with the limits notice, then the same
 	// delete confirmation apply gets — the auto-rollback path (6f)
 	// calls engine.Rollback directly and deliberately skips this.
-	p, err := engine.RollbackPlan(ctx, cf, backend, d, to)
+	p, err := engine.RollbackPlan(ctx, cf, backend, targets, to)
 	if err != nil {
 		return err
 	}
@@ -118,7 +119,7 @@ func runRollback(ctx context.Context) error {
 		return err
 	}
 
-	res, err := engine.Rollback(ctx, cf, store, d, to, engine.ExecutorOptions{
+	res, err := engine.Rollback(ctx, cf, store, targets, to, engine.ExecutorOptions{
 		Parallelism: flagParallelism,
 		Wait:        !flagNoWait,
 		WaitTimeout: flagWaitTimeout,

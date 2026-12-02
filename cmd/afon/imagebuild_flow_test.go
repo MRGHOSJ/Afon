@@ -113,7 +113,7 @@ spec:
 
 	// Plan predicts work for every node (git-source may already know
 	// its inputs; downstream nodes wait on outputs).
-	pres, err := engine.BuildPlanOpts(ctx, cf, store, d, engine.PlanOptions{})
+	pres, err := engine.BuildPlanOpts(ctx, cf, store, []engine.Target{{Driver: d}}, engine.PlanOptions{})
 	if err != nil {
 		t.Fatalf("BuildPlanOpts: %v", err)
 	}
@@ -151,7 +151,7 @@ spec:
 		return true, job, nil
 	})
 
-	res, err := engine.Apply(ctx, cf, store, d, engine.ExecutorOptions{
+	res, err := engine.Apply(ctx, cf, store, []engine.Target{{Driver: d}}, engine.ExecutorOptions{
 		Parallelism: 4,
 		Cluster:     build.NewRunner(clientset),
 	})
@@ -201,7 +201,7 @@ spec:
 	})
 	ctx2, cancel2 := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel2()
-	res2, err := engine.Apply(ctx2, cf, store, d, engine.ExecutorOptions{
+	res2, err := engine.Apply(ctx2, cf, store, []engine.Target{{Driver: d}}, engine.ExecutorOptions{
 		Parallelism: 4,
 		Cluster:     build.NewRunner(poison),
 	})

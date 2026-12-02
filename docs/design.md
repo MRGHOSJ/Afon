@@ -123,6 +123,7 @@ type Record struct {
     Sequence         int               // monotonic per flow, never reused
     Status           Status            // pending | succeeded | failed | rolledback
     Trigger          Trigger           // manual | rollback (auto is reserved, never emitted in v1)
+    Targets          []string          // deploy targets touched (resolved context for k8s); omitempty
     PreviousSequence int               // the sequence before this one (omitempty)
     RolledBackTo     int               // rollback target K; 0 on non-rollback records (omitempty)
     StartedAt        time.Time

@@ -20,6 +20,7 @@ silently reading a future format is worse than failing.
 | `sequence` | int ≥ 1 | yes | Release number (`v1`, `v2`, …), assigned by `Start` |
 | `status` | enum | yes | `pending` \| `succeeded` \| `failed` \| `rolledback` |
 | `trigger` | enum | yes | `manual` (explicit apply) \| `rollback` (explicit rollback) \| `auto` (automatic failure rollback) |
+| `targets` | list of string | no | Deploy targets the release touched (the resolved kubeconfig context for k8s runs). Absent on records written before targets existed. |
 | `previousSequence` | int | no | Sequence this record succeeded (set by the backend) |
 | `rolledBackTo` | int | no | On rollback records: the sequence replayed (must be `1..sequence-1`) |
 | `startedAt` | timestamp | yes | When the record was reserved (before any node runs) |
@@ -36,6 +37,7 @@ silently reading a future format is worse than failing.
 |---|---|
 | `group`, `version`, `kind`, `namespace`, `name` | Object identity |
 | `node` | The resource node whose desired set included it (rollback re-applies under this owner) |
+| `target` | The deploy target it was read from (like `targets` above; absent the same way) |
 | `uid` | Live UID at record time |
 | `hash` | Hex sha256 of the object's canonical live form (volatile keys stripped) — what `status` compares |
 

@@ -188,7 +188,7 @@ spec:
 
 	// The failed apply: writes v2 (failed) onto the backend, exactly
 	// as runApply's Apply does before it calls maybeAutoRollback.
-	res, applyErr := engine.Apply(context.Background(), cf, store, d,
+	res, applyErr := engine.Apply(context.Background(), cf, store, []engine.Target{{Driver: d}},
 		engine.ExecutorOptions{Backend: backend})
 	if applyErr == nil || !strings.Contains(applyErr.Error(), "deliberate failure") {
 		t.Fatalf("apply err = %v, want the failed node", applyErr)
@@ -196,7 +196,7 @@ spec:
 
 	var stdout, stderr string
 	stdout, stderr, err = captureStdoutStderr(t, func() error {
-		return maybeAutoRollback(context.Background(), cf, store, d, backend, res)
+		return maybeAutoRollback(context.Background(), cf, store, []engine.Target{{Driver: d}}, backend, res)
 	})
 	if err != nil {
 		t.Fatalf("maybeAutoRollback: %v", err)

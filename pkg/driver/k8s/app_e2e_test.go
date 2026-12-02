@@ -116,7 +116,7 @@ func TestAppManifests_EndToEnd(t *testing.T) {
 	}
 
 	// Apply: Deployment + Service must exist in the cluster afterwards.
-	ares, err := engine.Apply(ctx, cf, store, d, engine.ExecutorOptions{})
+	ares, err := engine.Apply(ctx, cf, store, []engine.Target{{Driver: d}}, engine.ExecutorOptions{})
 	if err != nil {
 		t.Fatalf("apply: %v", err)
 	}
@@ -173,7 +173,7 @@ func TestAppManifests_EndToEnd(t *testing.T) {
 	}
 
 	// Second apply: nothing changes, cluster state untouched.
-	ares, err = engine.Apply(ctx, cf, store, d, engine.ExecutorOptions{})
+	ares, err = engine.Apply(ctx, cf, store, []engine.Target{{Driver: d}}, engine.ExecutorOptions{})
 	if err != nil {
 		t.Fatalf("re-apply: %v", err)
 	}

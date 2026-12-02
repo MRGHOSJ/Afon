@@ -57,7 +57,7 @@ func TestBuildPlanOptsInventoryPrune(t *testing.T) {
 	rd := newReaderDriver(ops, invLive("a"), invLive("d"), invLive("gone"), invLive("gone2"))
 	backend := promotedWithInventory(t, invEntry("r1", "gone"), invEntry("r2", "gone2"))
 
-	p, err := BuildPlanOpts(context.Background(), flow, NewMemoryStore(), rd,
+	p, err := BuildPlanOpts(context.Background(), flow, NewMemoryStore(), []Target{{Driver: rd}},
 		PlanOptions{Backend: backend})
 	if err != nil {
 		t.Fatal(err)
@@ -206,7 +206,7 @@ func TestBuildPlanOptsInventoryListError(t *testing.T) {
 	rd := newReaderDriver(ops, invLive("a"), invLive("d"))
 	backend := listFailBackend{Backend: &memBackend{}, err: errors.New("secrets unavailable")}
 
-	p, err := BuildPlanOpts(context.Background(), flow, NewMemoryStore(), rd,
+	p, err := BuildPlanOpts(context.Background(), flow, NewMemoryStore(), []Target{{Driver: rd}},
 		PlanOptions{Backend: backend})
 	if err != nil {
 		t.Fatal(err)
@@ -260,7 +260,7 @@ func TestApplyInventoryPruneDeletesOrphan(t *testing.T) {
 	rd := newReaderDriver(ops, invLive("a"), invLive("d"), invLive("gone"))
 	backend := promotedWithInventory(t, invEntry("r1", "gone"))
 
-	res, err := Apply(context.Background(), flow, NewMemoryStore(), rd,
+	res, err := Apply(context.Background(), flow, NewMemoryStore(), []Target{{Driver: rd}},
 		ExecutorOptions{Backend: backend, Prune: true})
 	if err != nil {
 		t.Fatal(err)
@@ -286,7 +286,7 @@ func TestApplyInventoryPruneDisabled(t *testing.T) {
 	backend := promotedWithInventory(t, invEntry("r1", "gone"))
 	_, promotesBefore, _, _ := backend.counts()
 
-	res, err := Apply(context.Background(), flow, NewMemoryStore(), rd,
+	res, err := Apply(context.Background(), flow, NewMemoryStore(), []Target{{Driver: rd}},
 		ExecutorOptions{Backend: backend, Prune: false})
 	if err != nil {
 		t.Fatal(err)
@@ -321,7 +321,7 @@ func TestApplyInventoryPruneReadErrorWarns(t *testing.T) {
 	rd := &errReader{scriptedDriver: sd}
 	backend := promotedWithInventory(t, invEntry("r1", "gone"))
 
-	res, err := Apply(context.Background(), flow, NewMemoryStore(), rd,
+	res, err := Apply(context.Background(), flow, NewMemoryStore(), []Target{{Driver: rd}},
 		ExecutorOptions{Backend: backend, Prune: true})
 	if err != nil {
 		t.Fatal(err)
@@ -387,7 +387,7 @@ func TestKindRemovalPrunesAcrossApplies(t *testing.T) {
 	// v1: r1 desires the ConfigMap.
 	v1 := kindRemovalFlow(t, []driver.Object{cm("a")})
 	rd1 := newReaderDriver(map[string]driver.Op{"a": driver.OpCreate, "d": driver.OpCreate}, lives...)
-	if _, err := Apply(ctx, v1, NewMemoryStore(), rd1,
+	if _, err := Apply(ctx, v1, NewMemoryStore(), []Target{{Driver: rd1}},
 		ExecutorOptions{Backend: backend, Prune: true}); err != nil {
 		t.Fatalf("v1 apply: %v", err)
 	}
@@ -400,7 +400,7 @@ func TestKindRemovalPrunesAcrossApplies(t *testing.T) {
 	// its object.
 	v2 := kindRemovalFlow(t, nil)
 	rd2 := newReaderDriver(map[string]driver.Op{"d": driver.OpNone}, lives...)
-	res, err := Apply(ctx, v2, NewMemoryStore(), rd2,
+	res, err := Apply(ctx, v2, NewMemoryStore(), []Target{{Driver: rd2}},
 		ExecutorOptions{Backend: backend, Prune: true})
 	if err != nil {
 		t.Fatalf("v2 apply: %v", err)

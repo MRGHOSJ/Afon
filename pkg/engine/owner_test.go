@@ -57,7 +57,7 @@ func TestOwner_Plumbing(t *testing.T) {
 	}
 
 	// Apply: the in-run plan and the apply both carry the owner.
-	if _, err := Apply(ctx, cf, store, d, ExecutorOptions{}); err != nil {
+	if _, err := Apply(ctx, cf, store, []Target{{Driver: d}}, ExecutorOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if len(d.applyOwners) != 1 {

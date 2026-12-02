@@ -52,7 +52,7 @@ func TestPlan_UpdateAfterRefChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Apply v1: object created.
-	res1, err := Apply(ctx, v1, store, d, ExecutorOptions{})
+	res1, err := Apply(ctx, v1, store, []Target{{Driver: d}}, ExecutorOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestPlan_UpdateAfterRefChange(t *testing.T) {
 	}
 
 	// Apply v2: image runs with the new ref, object updates in place.
-	res2, err := Apply(ctx, v2, store, d, ExecutorOptions{})
+	res2, err := Apply(ctx, v2, store, []Target{{Driver: d}}, ExecutorOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestPlan_DataOnlyChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Apply(ctx, v1, store, d, ExecutorOptions{}); err != nil {
+	if _, err := Apply(ctx, v1, store, []Target{{Driver: d}}, ExecutorOptions{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -178,7 +178,7 @@ func TestPlan_DataOnlyChange(t *testing.T) {
 	}
 
 	// Apply: the image short-circuits on the cache; only the object runs.
-	res, err := Apply(ctx, v2, store, d, ExecutorOptions{})
+	res, err := Apply(ctx, v2, store, []Target{{Driver: d}}, ExecutorOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

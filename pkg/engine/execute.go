@@ -85,11 +85,13 @@ func (s *runState) complete(id string, r NodeResult) []string {
 	return ready
 }
 
-// Apply executes a compiled flow against a driver and cache. It shares no
-// state with any previously built plan: callers display a plan, then call
-// Apply for fresh execution.
+// Apply executes a compiled flow against one target and a cache. It
+// shares no state with any previously built plan: callers display a
+// plan, then call Apply for fresh execution.
 //
 // Semantics (design §1 + engine rules):
+//   - targets must hold exactly one entry (the multi-target seam is
+//     guarded before any record or object is touched);
 //   - nodes with satisfied dependencies run in parallel, capped by
 //     Parallelism;
 //   - the first failure cancels the group: in-flight nodes finish or
@@ -107,7 +109,12 @@ func (s *runState) complete(id string, r NodeResult) []string {
 //     first, touching nothing) and promoted to succeeded/failed after
 //     the run — records are best-effort: their failures warn, never
 //     fail the apply.
-func Apply(ctx context.Context, cf *CompiledFlow, store Store, d driver.Driver, opts ExecutorOptions) (res *RunResult, err error) {
+func Apply(ctx context.Context, cf *CompiledFlow, store Store, targets []Target, opts ExecutorOptions) (res *RunResult, err error) {
+	tgt, err := singleTarget(targets)
+	if err != nil {
+		return nil, err
+	}
+	d := tgt.Driver
 	if opts.Parallelism <= 0 {
 		opts.Parallelism = 4
 	}
@@ -133,6 +140,7 @@ func Apply(ctx context.Context, cf *CompiledFlow, store Store, d driver.Driver, 
 			APIVersion:   release.APIVersion,
 			Flow:         cf.Name,
 			Trigger:      trigger,
+			Targets:      targetNames(targets),
 			RolledBackTo: opts.RolledBackTo,
 		}, opts.Takeover)
 		var conc *release.ErrConcurrentApply
@@ -147,7 +155,7 @@ func Apply(ctx context.Context, cf *CompiledFlow, store Store, d driver.Driver, 
 	}
 	if pending != nil {
 		defer func() {
-			finalizeRecord(st.res, opts, d, *pending, err)
+			finalizeRecord(st.res, opts, tgt, *pending, err)
 		}()
 	}
 
@@ -491,7 +499,7 @@ const recordTimeout = 15 * time.Second
 // both through driver.ObjectReader. Promotion failures warn — the
 // record is bookkeeping, never a reason to fail an apply that already
 // finished.
-func finalizeRecord(res *RunResult, opts ExecutorOptions, d driver.Driver, pending release.Record, runErr error) {
+func finalizeRecord(res *RunResult, opts ExecutorOptions, tgt Target, pending release.Record, runErr error) {
 	ctx, cancel := context.WithTimeout(context.Background(), recordTimeout)
 	defer cancel()
 
@@ -503,7 +511,7 @@ func finalizeRecord(res *RunResult, opts ExecutorOptions, d driver.Driver, pendi
 		final.Status = release.StatusSucceeded
 		final.Manifests = manifestStreams(res)
 	}
-	final.Inventory = captureInventory(ctx, d, res)
+	final.Inventory = captureInventory(ctx, tgt, res)
 	if err := opts.Backend.Promote(ctx, final); err != nil {
 		res.AddWarning(fmt.Sprintf("release record: %v", err))
 	}
@@ -526,11 +534,12 @@ func manifestStreams(res *RunResult) []release.ManifestStream {
 
 // captureInventory reads live state for every object the run applied
 // and maps it into record inventory, attributed to the node that
-// applied it. A driver without ObjectReader (fake) warns and yields
-// empty inventory; a read failure keeps the nodes that succeeded —
-// partial inventory beats none, and a warning says so.
-func captureInventory(ctx context.Context, d driver.Driver, res *RunResult) []release.InventoryObject {
-	reader, ok := d.(driver.ObjectReader)
+// applied it and the target it was read from. A driver without
+// ObjectReader (fake) warns and yields empty inventory; a read failure
+// keeps the nodes that succeeded — partial inventory beats none, and a
+// warning says so.
+func captureInventory(ctx context.Context, tgt Target, res *RunResult) []release.InventoryObject {
+	reader, ok := tgt.Driver.(driver.ObjectReader)
 	if !ok {
 		res.AddWarning("release record: driver does not report live state; inventory empty")
 		return nil
@@ -553,6 +562,7 @@ func captureInventory(ctx context.Context, d driver.Driver, res *RunResult) []re
 				Namespace: l.Object.Namespace,
 				Name:      l.Object.Name,
 				Node:      a.Owner.Node,
+				Target:    tgt.Name,
 				UID:       l.UID,
 				Hash:      l.Hash,
 			})

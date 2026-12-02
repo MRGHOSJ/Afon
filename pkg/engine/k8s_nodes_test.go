@@ -480,7 +480,7 @@ func TestK8sManifests_PlanCacheInvalidation(t *testing.T) {
 	}
 	apply := func(cf *CompiledFlow) {
 		t.Helper()
-		if _, err := Apply(ctx, cf, store, nilDriver(), ExecutorOptions{}); err != nil {
+		if _, err := Apply(ctx, cf, store, []Target{{Driver: nilDriver()}}, ExecutorOptions{}); err != nil {
 			t.Fatalf("Apply: %v", err)
 		}
 	}

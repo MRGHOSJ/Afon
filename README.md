@@ -199,7 +199,7 @@ afon status   -f flow.yaml --driver k8s --context k3d-dev   # last successful re
 afon rollback -f flow.yaml --driver k8s --context k3d-dev   # prompt-confirm replays the previous release; --to K picks one
 ```
 
-- **`status`** diffs the newest comparable record's inventory against live objects, and stops with an info line when the latest run is still pending or failed.
+- **`status`** diffs the last successful release's inventory against live objects; a newer failed or pending attempt appears as one `newest attempt` line (pass `--latest` to anchor on the newest record instead). A history that never succeeded prints an info line.
 - **`rollback --to K`** dry-runs first, replays K's recorded manifest streams as resource nodes (prompt-confirm for deletes, like apply), and appends a new `rolledback` record. Nothing is overwritten. `--to 0` (default) picks the newest restorable release before the latest.
 - **Automatic rollback:** a node with `onFailure: rollback` arms it. When any node fails (a readiness wait fails the node too), the previous release is restored automatically with a `rolling back to release K` notice on stderr, no prompt, and a `rolledback` record.
 - **Crash detection:** a fresh `pending` record blocks a concurrent apply (wait, or use `--takeover`). A stale one (>10 min) is reported as a probable crashed run and superseded by `--takeover`.

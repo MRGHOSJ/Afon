@@ -87,7 +87,7 @@ func TestClusterAware_NilClusterFallsBackToRun(t *testing.T) {
 		runErr: errors.New("image-build: requires the k8s driver (apply only)"),
 	}
 	flow := compileClusterFlow(t, stub)
-	res, err := Apply(context.Background(), flow, NewMemoryStore(), nilDriver(), ExecutorOptions{})
+	res, err := Apply(context.Background(), flow, NewMemoryStore(), []Target{{Driver: nilDriver()}}, ExecutorOptions{})
 	if err == nil {
 		t.Fatal("expected the node to fail without a cluster")
 	}
@@ -115,7 +115,7 @@ func TestClusterAware_UsesRunClusterWhenClusterSet(t *testing.T) {
 	stub := &clusterStub{name: "cstub", outputs: []string{"v"}}
 	flow := compileClusterFlow(t, stub)
 	sentinel := &sentinelCluster{id: "runner-1"}
-	res, err := Apply(context.Background(), flow, NewMemoryStore(), nilDriver(), ExecutorOptions{Cluster: sentinel})
+	res, err := Apply(context.Background(), flow, NewMemoryStore(), []Target{{Driver: nilDriver()}}, ExecutorOptions{Cluster: sentinel})
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -145,7 +145,7 @@ func TestClusterAware_UsesRunClusterWhenClusterSet(t *testing.T) {
 func TestClusterAware_WrongRunnerTypeClearError(t *testing.T) {
 	stub := &clusterStub{name: "cstub", outputs: []string{"v"}, assertRunner: true}
 	flow := compileClusterFlow(t, stub)
-	res, err := Apply(context.Background(), flow, NewMemoryStore(), nilDriver(), ExecutorOptions{Cluster: "not-a-runner"})
+	res, err := Apply(context.Background(), flow, NewMemoryStore(), []Target{{Driver: nilDriver()}}, ExecutorOptions{Cluster: "not-a-runner"})
 	if err == nil {
 		t.Fatal("expected failure on wrong runner type")
 	}
@@ -164,7 +164,7 @@ func TestClusterAware_CacheHitNeverTouchesCluster(t *testing.T) {
 	stub := &clusterStub{name: "cstub", outputs: []string{"v"}}
 	flow := compileClusterFlow(t, stub)
 	store := NewMemoryStore()
-	res1, err := Apply(context.Background(), flow, store, nilDriver(), ExecutorOptions{Cluster: &sentinelCluster{id: "first"}})
+	res1, err := Apply(context.Background(), flow, store, []Target{{Driver: nilDriver()}}, ExecutorOptions{Cluster: &sentinelCluster{id: "first"}})
 	if err != nil {
 		t.Fatalf("first apply: %v", err)
 	}
@@ -175,7 +175,7 @@ func TestClusterAware_CacheHitNeverTouchesCluster(t *testing.T) {
 		t.Fatalf("RunCluster calls after first apply = %d, want 1", got)
 	}
 
-	res2, err := Apply(context.Background(), flow, store, nilDriver(), ExecutorOptions{Cluster: &sentinelCluster{id: "second"}})
+	res2, err := Apply(context.Background(), flow, store, []Target{{Driver: nilDriver()}}, ExecutorOptions{Cluster: &sentinelCluster{id: "second"}})
 	if err != nil {
 		t.Fatalf("second apply: %v", err)
 	}
@@ -215,7 +215,7 @@ spec:
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := Apply(context.Background(), flow, NewMemoryStore(), nilDriver(), ExecutorOptions{Cluster: &sentinelCluster{id: "x"}})
+	res, err := Apply(context.Background(), flow, NewMemoryStore(), []Target{{Driver: nilDriver()}}, ExecutorOptions{Cluster: &sentinelCluster{id: "x"}})
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}

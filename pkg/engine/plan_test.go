@@ -74,7 +74,7 @@ func TestPlan_CachedActionUpstream(t *testing.T) {
 	ctx := context.Background()
 
 	// First apply puts the action's outputs in the cache.
-	if _, err := Apply(ctx, cf, store, d, ExecutorOptions{}); err != nil {
+	if _, err := Apply(ctx, cf, store, []Target{{Driver: d}}, ExecutorOptions{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -115,7 +115,7 @@ func TestPlan_ReadOnly(t *testing.T) {
 		t.Error("plan wrote the cache")
 	}
 	// And again after an apply: a second plan must not change state.
-	if _, err := Apply(context.Background(), cf, store, d, ExecutorOptions{}); err != nil {
+	if _, err := Apply(context.Background(), cf, store, []Target{{Driver: d}}, ExecutorOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	before := len(d.Objects())
@@ -145,7 +145,7 @@ func TestApply_DetailOnResourceResults(t *testing.T) {
 	d := fake.New()
 	ctx := context.Background()
 
-	res1, err := Apply(ctx, cf, store, d, ExecutorOptions{})
+	res1, err := Apply(ctx, cf, store, []Target{{Driver: d}}, ExecutorOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestApply_DetailOnResourceResults(t *testing.T) {
 		t.Errorf("image.Detail = %q, want empty", r.Detail)
 	}
 
-	res2, err := Apply(ctx, cf, store, d, ExecutorOptions{})
+	res2, err := Apply(ctx, cf, store, []Target{{Driver: d}}, ExecutorOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestApplyTwiceThenPlan(t *testing.T) {
 	ctx := context.Background()
 
 	// Apply 1: everything runs.
-	res1, err := Apply(ctx, cf, store, d, ExecutorOptions{})
+	res1, err := Apply(ctx, cf, store, []Target{{Driver: d}}, ExecutorOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func TestApplyTwiceThenPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res2, err := Apply(ctx, cf, store, d2, ExecutorOptions{})
+	res2, err := Apply(ctx, cf, store, []Target{{Driver: d2}}, ExecutorOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +245,7 @@ func TestApply_ResourceOnlyNeverCaches(t *testing.T) {
 	}
 	store := NewMemoryStore()
 	d := fake.New()
-	if _, err := Apply(context.Background(), cf, store, d, ExecutorOptions{}); err != nil {
+	if _, err := Apply(context.Background(), cf, store, []Target{{Driver: d}}, ExecutorOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if n := len(store.entries); n != 0 {

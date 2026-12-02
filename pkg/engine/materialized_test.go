@@ -77,7 +77,7 @@ func TestPlan_MaterializedDownstreamDiff(t *testing.T) {
 	}
 
 	// Apply executes: resource node gets a real diff, not degradation.
-	res, err := Apply(ctx, cf, store, d, ExecutorOptions{})
+	res, err := Apply(ctx, cf, store, []Target{{Driver: d}}, ExecutorOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestApply_MaterializedBypassesCache(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := Apply(ctx, cf, store, nilDriver(), ExecutorOptions{})
+	res, err := Apply(ctx, cf, store, []Target{{Driver: nilDriver()}}, ExecutorOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

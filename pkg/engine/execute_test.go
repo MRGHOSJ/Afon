@@ -126,7 +126,7 @@ spec:
 		t.Errorf("d must follow b/c: %v", flow.Levels)
 	}
 
-	res, err := Apply(context.Background(), flow, NewMemoryStore(), nilDriver(), ExecutorOptions{Parallelism: 4})
+	res, err := Apply(context.Background(), flow, NewMemoryStore(), []Target{{Driver: nilDriver()}}, ExecutorOptions{Parallelism: 4})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ spec:
 		t.Fatal(err)
 	}
 
-	res, err := Apply(context.Background(), flow, NewMemoryStore(), nilDriver(), ExecutorOptions{Parallelism: 4})
+	res, err := Apply(context.Background(), flow, NewMemoryStore(), []Target{{Driver: nilDriver()}}, ExecutorOptions{Parallelism: 4})
 	if err == nil {
 		t.Fatal("expected an error from the failed run")
 	}
@@ -247,7 +247,7 @@ spec:
 		time.Sleep(50 * time.Millisecond)
 		cancel()
 	}()
-	res, err := Apply(ctx, flow, NewMemoryStore(), nilDriver(), ExecutorOptions{})
+	res, err := Apply(ctx, flow, NewMemoryStore(), []Target{{Driver: nilDriver()}}, ExecutorOptions{})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
@@ -284,7 +284,7 @@ spec:
 	}
 	store := NewMemoryStore()
 
-	if _, err := Apply(context.Background(), flow, store, nilDriver(), ExecutorOptions{}); err == nil {
+	if _, err := Apply(context.Background(), flow, store, []Target{{Driver: nilDriver()}}, ExecutorOptions{}); err == nil {
 		t.Fatal("first run must fail")
 	}
 	if len(store.entries) != 0 {
@@ -292,7 +292,7 @@ spec:
 	}
 
 	// Second run succeeds and writes the entry.
-	if _, err := Apply(context.Background(), flow, store, nilDriver(), ExecutorOptions{}); err != nil {
+	if _, err := Apply(context.Background(), flow, store, []Target{{Driver: nilDriver()}}, ExecutorOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if len(store.entries) != 1 {
@@ -321,14 +321,14 @@ spec:
 		t.Fatal(err)
 	}
 	store := NewMemoryStore()
-	res1, err := Apply(context.Background(), flow, store, nilDriver(), ExecutorOptions{})
+	res1, err := Apply(context.Background(), flow, store, []Target{{Driver: nilDriver()}}, ExecutorOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if r, _ := res1.Get("a"); r.Cached {
 		t.Error("cold run must not be cached")
 	}
-	res2, err := Apply(context.Background(), flow, store, nilDriver(), ExecutorOptions{})
+	res2, err := Apply(context.Background(), flow, store, []Target{{Driver: nilDriver()}}, ExecutorOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -372,7 +372,7 @@ spec:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Apply(context.Background(), flow, NewMemoryStore(), nilDriver(),
+	if _, err := Apply(context.Background(), flow, NewMemoryStore(), []Target{{Driver: nilDriver()}},
 		ExecutorOptions{Parallelism: 2}); err != nil {
 		t.Fatal(err)
 	}
@@ -601,7 +601,7 @@ func TestExecutor_WaitReceivesCreatedObjects(t *testing.T) {
 				"d": driver.OpUpdate, "e": driver.OpNone,
 			}
 			flow, d, _ := waitFixture(t, ops)
-			res, err := Apply(context.Background(), flow, NewMemoryStore(), d,
+			res, err := Apply(context.Background(), flow, NewMemoryStore(), []Target{{Driver: d}},
 				ExecutorOptions{Wait: true, WaitTimeout: timeout})
 			if err != nil {
 				t.Fatal(err)
@@ -653,7 +653,7 @@ func TestExecutor_WaitDisabledOrNoChangesNeverWaits(t *testing.T) {
 	t.Run("wait disabled", func(t *testing.T) {
 		ops := map[string]driver.Op{"a": driver.OpCreate, "d": driver.OpUpdate}
 		flow, d, _ := waitFixture(t, ops)
-		if _, err := Apply(context.Background(), flow, NewMemoryStore(), d,
+		if _, err := Apply(context.Background(), flow, NewMemoryStore(), []Target{{Driver: d}},
 			ExecutorOptions{Wait: false, WaitTimeout: time.Minute}); err != nil {
 			t.Fatal(err)
 		}
@@ -666,7 +666,7 @@ func TestExecutor_WaitDisabledOrNoChangesNeverWaits(t *testing.T) {
 		ops := map[string]driver.Op{"a": driver.OpNone, "b": driver.OpNone, "c": driver.OpNone,
 			"d": driver.OpNone, "e": driver.OpNone}
 		flow, d, _ := waitFixture(t, ops)
-		if _, err := Apply(context.Background(), flow, NewMemoryStore(), d,
+		if _, err := Apply(context.Background(), flow, NewMemoryStore(), []Target{{Driver: d}},
 			ExecutorOptions{Wait: true, WaitTimeout: time.Minute}); err != nil {
 			t.Fatal(err)
 		}
@@ -679,7 +679,7 @@ func TestExecutor_WaitDisabledOrNoChangesNeverWaits(t *testing.T) {
 		ops := map[string]driver.Op{"a": driver.OpCreate, "d": driver.OpUpdate}
 		flow, _, _ := waitFixture(t, ops)
 		plain := &scriptedDriver{ops: ops}
-		res, err := Apply(context.Background(), flow, NewMemoryStore(), plain,
+		res, err := Apply(context.Background(), flow, NewMemoryStore(), []Target{{Driver: plain}},
 			ExecutorOptions{Wait: true, WaitTimeout: time.Minute})
 		if err != nil {
 			t.Fatalf("Waiter-less driver with Wait:true must not fail: %v", err)
@@ -703,7 +703,7 @@ func TestExecutor_WaitErrorFailsNode(t *testing.T) {
 	flow, d, _ := waitFixture(t, ops)
 	d.waitErr = errors.New("Deployment/web never became available")
 
-	res, err := Apply(context.Background(), flow, NewMemoryStore(), d,
+	res, err := Apply(context.Background(), flow, NewMemoryStore(), []Target{{Driver: d}},
 		ExecutorOptions{Wait: true, WaitTimeout: time.Minute})
 	if err == nil || !strings.Contains(err.Error(), "wait:") {
 		t.Fatalf("err = %v, want wait: wrap", err)

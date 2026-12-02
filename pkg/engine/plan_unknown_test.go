@@ -50,7 +50,7 @@ spec:
 	}
 
 	// Apply: both run, keys computed with real values.
-	res, err := Apply(context.Background(), cf, store, d, ExecutorOptions{})
+	res, err := Apply(context.Background(), cf, store, []Target{{Driver: d}}, ExecutorOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,12 +99,12 @@ func TestPlan_WillRunIsUpperBound(t *testing.T) {
 
 	// Warm the cache after the plan was built (another process could have
 	// applied the same flow in between).
-	if _, err := Apply(ctx, cf, store, d, ExecutorOptions{}); err != nil {
+	if _, err := Apply(ctx, cf, store, []Target{{Driver: d}}, ExecutorOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	// Re-build the plan now and it says cached; but even the STALE plan's
 	// prediction is only an upper bound: apply reports the truth.
-	res, err := Apply(ctx, cf, store, d, ExecutorOptions{})
+	res, err := Apply(ctx, cf, store, []Target{{Driver: d}}, ExecutorOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

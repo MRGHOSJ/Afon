@@ -61,7 +61,7 @@ func TestRollbackPlanPlaysRecordedManifests(t *testing.T) {
 	rd := newReaderDriver(map[string]driver.Op{"a": driver.OpUpdate},
 		invLive("a"), invLive("extra"))
 
-	p, err := RollbackPlan(context.Background(), flow, m, rd, 1)
+	p, err := RollbackPlan(context.Background(), flow, m, []Target{{Driver: rd}}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestRollbackPlanRefuses(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := RollbackPlan(context.Background(), flow, tc.backend,
-				newReaderDriver(nil), tc.seq)
+				[]Target{{Driver: newReaderDriver(nil)}}, tc.seq)
 			if err == nil {
 				t.Fatal("RollbackPlan: want error, got nil")
 			}
@@ -158,7 +158,7 @@ func TestRollbackExecutesAndRecords(t *testing.T) {
 	rd := newReaderDriver(map[string]driver.Op{"a": driver.OpUpdate},
 		invLive("a"), invLive("extra"))
 
-	res, err := Rollback(context.Background(), flow, NewMemoryStore(), rd, 1,
+	res, err := Rollback(context.Background(), flow, NewMemoryStore(), []Target{{Driver: rd}}, 1,
 		ExecutorOptions{Backend: m, Prune: true})
 	if err != nil {
 		t.Fatal(err)
@@ -217,7 +217,7 @@ func TestRollbackExplicitTriggerPreserved(t *testing.T) {
 	rd := newReaderDriver(map[string]driver.Op{"a": driver.OpUpdate},
 		invLive("a"))
 
-	if _, err := Rollback(context.Background(), flow, NewMemoryStore(), rd, 1,
+	if _, err := Rollback(context.Background(), flow, NewMemoryStore(), []Target{{Driver: rd}}, 1,
 		ExecutorOptions{Backend: m, Prune: true, Trigger: release.TriggerAuto}); err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestRollbackExplicitTriggerPreserved(t *testing.T) {
 	m2.nextSeq = 1
 	rd2 := newReaderDriver(map[string]driver.Op{"a": driver.OpUpdate},
 		invLive("a"))
-	if _, err := Rollback(context.Background(), flow, NewMemoryStore(), rd2, 1,
+	if _, err := Rollback(context.Background(), flow, NewMemoryStore(), []Target{{Driver: rd2}}, 1,
 		ExecutorOptions{Backend: m2, Prune: true}); err != nil {
 		t.Fatal(err)
 	}

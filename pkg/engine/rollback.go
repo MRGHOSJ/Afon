@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/MRGHOSJ/afon/pkg/driver"
 	"github.com/MRGHOSJ/afon/pkg/graph"
 	"github.com/MRGHOSJ/afon/pkg/release"
 )
@@ -18,7 +17,7 @@ import (
 // exactly what re-applying seq would change — creates/updates for
 // drifted objects, deletes for everything the flow owns now that seq
 // never had (label prune plus the newest inventory's prune).
-func RollbackPlan(ctx context.Context, cf *CompiledFlow, backend release.Backend, d driver.Driver, seq int) (*Plan, error) {
+func RollbackPlan(ctx context.Context, cf *CompiledFlow, backend release.Backend, targets []Target, seq int) (*Plan, error) {
 	rec, err := rollbackRecord(ctx, cf, backend, seq)
 	if err != nil {
 		return nil, err
@@ -27,7 +26,7 @@ func RollbackPlan(ctx context.Context, cf *CompiledFlow, backend release.Backend
 	if err != nil {
 		return nil, err
 	}
-	return BuildPlanOpts(ctx, synth, NewMemoryStore(), d, PlanOptions{Backend: backend})
+	return BuildPlanOpts(ctx, synth, NewMemoryStore(), targets, PlanOptions{Backend: backend})
 }
 
 // Rollback re-applies release seq's recorded manifests through the
@@ -37,7 +36,7 @@ func RollbackPlan(ctx context.Context, cf *CompiledFlow, backend release.Backend
 // rolledBackTo seq — so history stays append-only. The flow file's
 // current content never participates; the recorded manifests are the
 // ground truth.
-func Rollback(ctx context.Context, cf *CompiledFlow, store Store, d driver.Driver, seq int, opts ExecutorOptions) (*RunResult, error) {
+func Rollback(ctx context.Context, cf *CompiledFlow, store Store, targets []Target, seq int, opts ExecutorOptions) (*RunResult, error) {
 	rec, err := rollbackRecord(ctx, cf, opts.Backend, seq)
 	if err != nil {
 		return nil, err
@@ -50,7 +49,7 @@ func Rollback(ctx context.Context, cf *CompiledFlow, store Store, d driver.Drive
 		opts.Trigger = release.TriggerRollback
 	}
 	opts.RolledBackTo = seq
-	return Apply(ctx, synth, store, d, opts)
+	return Apply(ctx, synth, store, targets, opts)
 }
 
 // rollbackRecord fetches and sanity-checks the release seq replay would

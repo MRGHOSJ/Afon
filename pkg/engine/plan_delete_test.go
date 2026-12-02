@@ -95,7 +95,7 @@ func TestPlan_DeleteStatus(t *testing.T) {
 	}
 
 	// Apply path: the changed diff formats as "deleted Kind/Name".
-	res, err := Apply(ctx, cf, NewMemoryStore(), deleteStub{}, ExecutorOptions{})
+	res, err := Apply(ctx, cf, NewMemoryStore(), []Target{{Driver: deleteStub{}}}, ExecutorOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

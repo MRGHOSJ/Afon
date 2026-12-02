@@ -79,16 +79,22 @@ type PlanOptions struct {
 // node's treatment. Actions are never run: a cache hit supplies real
 // outputs so downstream nodes plan normally; a miss marks outputs Unknown
 // so downstream entries degrade to will-run or known-after-apply
-// (design Unknown rules).
+// (design Unknown rules). It is BuildPlanOpts with one unnamed target.
 func BuildPlan(ctx context.Context, cf *CompiledFlow, store Store, d driver.Driver) (*Plan, error) {
-	return BuildPlanOpts(ctx, cf, store, d, PlanOptions{})
+	return BuildPlanOpts(ctx, cf, store, []Target{{Driver: d}}, PlanOptions{})
 }
 
 // BuildPlanOpts is BuildPlan with PlanOptions: with a Backend set,
 // every resource node's entry also carries inventory-prune deletes
 // (design §4), so plan, its delete-confirmation count, and apply agree
-// on what pruning will destroy.
-func BuildPlanOpts(ctx context.Context, cf *CompiledFlow, store Store, d driver.Driver, opts PlanOptions) (*Plan, error) {
+// on what pruning will destroy. targets must hold exactly one entry —
+// the diff is that one target's.
+func BuildPlanOpts(ctx context.Context, cf *CompiledFlow, store Store, targets []Target, opts PlanOptions) (*Plan, error) {
+	tgt, err := singleTarget(targets)
+	if err != nil {
+		return nil, err
+	}
+	d := tgt.Driver
 	p := &Plan{
 		Flow:          cf.Name,
 		File:          cf.File,

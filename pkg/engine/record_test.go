@@ -185,7 +185,7 @@ func TestApplyWritesOneRecordPerFlow(t *testing.T) {
 		live("a", "uid-a"), live("d", "uid-d"))
 	backend := &memBackend{}
 
-	res, err := Apply(context.Background(), flow, NewMemoryStore(), rd, ExecutorOptions{Backend: backend})
+	res, err := Apply(context.Background(), flow, NewMemoryStore(), []Target{{Driver: rd}}, ExecutorOptions{Backend: backend})
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -239,7 +239,7 @@ func TestApplyWritesOneRecordPerFlow(t *testing.T) {
 	}
 
 	// A second apply records the next sequence — one record per apply.
-	if _, err := Apply(context.Background(), flow, NewMemoryStore(), rd, ExecutorOptions{Backend: backend}); err != nil {
+	if _, err := Apply(context.Background(), flow, NewMemoryStore(), []Target{{Driver: rd}}, ExecutorOptions{Backend: backend}); err != nil {
 		t.Fatalf("Apply 2: %v", err)
 	}
 	starts, promotes, _, promoted = backend.counts()
@@ -279,7 +279,7 @@ func TestApplyFailedRecord(t *testing.T) {
 	dw := &readWaitDriver{readerDriver: rd, waitErr: errors.New("Deployment/web never became available")}
 	backend := &memBackend{}
 
-	res, err := Apply(context.Background(), flow, NewMemoryStore(), dw,
+	res, err := Apply(context.Background(), flow, NewMemoryStore(), []Target{{Driver: dw}},
 		ExecutorOptions{Wait: true, WaitTimeout: time.Minute, Backend: backend})
 	if err == nil || !strings.Contains(err.Error(), "wait:") {
 		t.Fatalf("err = %v, want wait: wrap", err)
@@ -315,7 +315,7 @@ func TestApplyFailedRecord(t *testing.T) {
 func TestApplyNilBackend(t *testing.T) {
 	flow, _ := recordFixture(t, map[string]driver.Op{"a": driver.OpCreate, "d": driver.OpCreate})
 	res, err := Apply(context.Background(), flow, NewMemoryStore(),
-		&scriptedDriver{ops: map[string]driver.Op{"a": driver.OpCreate, "d": driver.OpCreate}},
+		[]Target{{Driver: &scriptedDriver{ops: map[string]driver.Op{"a": driver.OpCreate, "d": driver.OpCreate}}}},
 		ExecutorOptions{})
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
@@ -333,7 +333,7 @@ func TestApplyStartConcurrentRefusesBeforeRunning(t *testing.T) {
 		Flow: "rec", Sequence: 3, StartedAt: time.Now(),
 	}}
 
-	res, err := Apply(context.Background(), flow, NewMemoryStore(), d, ExecutorOptions{Backend: backend})
+	res, err := Apply(context.Background(), flow, NewMemoryStore(), []Target{{Driver: d}}, ExecutorOptions{Backend: backend})
 	var conc *release.ErrConcurrentApply
 	if !errors.As(err, &conc) {
 		t.Fatalf("err = %v, want *ErrConcurrentApply", err)
@@ -361,7 +361,7 @@ func TestApplyStartErrorWarnsAndProceeds(t *testing.T) {
 	flow, d := recordFixture(t, map[string]driver.Op{"a": driver.OpCreate, "d": driver.OpCreate})
 	backend := &memBackend{startErr: errors.New("secrets is forbidden")}
 
-	res, err := Apply(context.Background(), flow, NewMemoryStore(), d, ExecutorOptions{Backend: backend})
+	res, err := Apply(context.Background(), flow, NewMemoryStore(), []Target{{Driver: d}}, ExecutorOptions{Backend: backend})
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -386,7 +386,7 @@ func TestApplyPromoteErrorWarns(t *testing.T) {
 	flow, d := recordFixture(t, map[string]driver.Op{"a": driver.OpCreate, "d": driver.OpCreate})
 	backend := &memBackend{promoteErr: errors.New("update conflict")}
 
-	res, err := Apply(context.Background(), flow, NewMemoryStore(), d, ExecutorOptions{Backend: backend})
+	res, err := Apply(context.Background(), flow, NewMemoryStore(), []Target{{Driver: d}}, ExecutorOptions{Backend: backend})
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -415,7 +415,7 @@ func TestApplyNoReaderEmptyInventoryWithWarning(t *testing.T) {
 	backend := &memBackend{}
 
 	res, err := Apply(context.Background(), flow, NewMemoryStore(),
-		&scriptedDriver{ops: map[string]driver.Op{"a": driver.OpCreate, "d": driver.OpCreate}},
+		[]Target{{Driver: &scriptedDriver{ops: map[string]driver.Op{"a": driver.OpCreate, "d": driver.OpCreate}}}},
 		ExecutorOptions{Backend: backend})
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
@@ -453,7 +453,7 @@ func TestApplyReadFailureKeepsPartialInventory(t *testing.T) {
 	rd2 := &failingSecondReader{readerDriver: rd}
 
 	backend := &memBackend{}
-	res, err := Apply(context.Background(), flow, NewMemoryStore(), rd2, ExecutorOptions{Backend: backend})
+	res, err := Apply(context.Background(), flow, NewMemoryStore(), []Target{{Driver: rd2}}, ExecutorOptions{Backend: backend})
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -485,7 +485,7 @@ func TestApplyRecordOptionsPassThrough(t *testing.T) {
 	flow, d := recordFixture(t, map[string]driver.Op{"a": driver.OpCreate, "d": driver.OpCreate})
 	backend := &memBackend{}
 
-	if _, err := Apply(context.Background(), flow, NewMemoryStore(), d,
+	if _, err := Apply(context.Background(), flow, NewMemoryStore(), []Target{{Driver: d}},
 		ExecutorOptions{Backend: backend, Trigger: release.TriggerRollback, Takeover: true}); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}

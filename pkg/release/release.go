@@ -89,7 +89,11 @@ type InventoryObject struct {
 	Name      string `json:"name"`
 	// Node is the resource node whose desired set included this object.
 	Node string `json:"node"`
-	UID  string `json:"uid"`
+	// Target names the deploy target this object was read from — the
+	// resolved kubeconfig context for k8s runs. Absent like
+	// Record.Targets (records written before targets existed).
+	Target string `json:"target,omitempty"`
+	UID    string `json:"uid"`
 	// Hash is the hex sha256 of the object's canonical live form
 	// (volatile keys stripped) as of record time.
 	Hash string `json:"hash"`
@@ -106,12 +110,16 @@ type ManifestStream struct {
 // Record is one release: a single apply (or rollback) of one flow,
 // from reserved sequence to terminal state.
 type Record struct {
-	APIVersion       string  `json:"apiVersion"`
-	Flow             string  `json:"flow"`
-	Sequence         int     `json:"sequence"`
-	Status           Status  `json:"status"`
-	Trigger          Trigger `json:"trigger"`
-	PreviousSequence int     `json:"previousSequence,omitempty"`
+	APIVersion string  `json:"apiVersion"`
+	Flow       string  `json:"flow"`
+	Sequence   int     `json:"sequence"`
+	Status     Status  `json:"status"`
+	Trigger    Trigger `json:"trigger"`
+	// Targets names the deploy targets this release touched — the
+	// resolved kubeconfig context for k8s runs. Absent on records
+	// written before targets existed and on unnamed internal runs.
+	Targets          []string `json:"targets,omitempty"`
+	PreviousSequence int      `json:"previousSequence,omitempty"`
 	// RolledBackTo is the release sequence a rollback restored from,
 	// set only on rollback records (design §3: a rollback writes a new
 	// revision naming what it replayed — append-only).

@@ -83,7 +83,7 @@ func TestCacheInputs_TargetChangeInvalidates(t *testing.T) {
 	keyStaging := p1.Entries[0].Key
 
 	// Apply staging: writes the entry, runs once.
-	if _, err := Apply(ctx, cfStaging, store, nilDriver(), ExecutorOptions{}); err != nil {
+	if _, err := Apply(ctx, cfStaging, store, []Target{{Driver: nilDriver()}}, ExecutorOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if n := nt.runCount.Load(); n != 1 {
@@ -115,7 +115,7 @@ func TestCacheInputs_TargetChangeInvalidates(t *testing.T) {
 	}
 
 	// Apply production re-runs (the stale staging output is not reused).
-	res, err := Apply(ctx, cfProd, store, nilDriver(), ExecutorOptions{})
+	res, err := Apply(ctx, cfProd, store, []Target{{Driver: nilDriver()}}, ExecutorOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func TestCacheInputs_ErrorAsymmetry(t *testing.T) {
 	}
 
 	// Apply: the node fails; the error names the cache-input failure.
-	res, err := Apply(ctx, cf, NewMemoryStore(), nilDriver(), ExecutorOptions{})
+	res, err := Apply(ctx, cf, NewMemoryStore(), []Target{{Driver: nilDriver()}}, ExecutorOptions{})
 	if err == nil {
 		t.Fatal("apply must fail when CacheInputs fails")
 	}

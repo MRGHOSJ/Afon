@@ -269,7 +269,8 @@ func runPlan(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	p, err := engine.BuildPlanOpts(ctx, cf, store, d, engine.PlanOptions{
+	targets := []engine.Target{{Name: ctxName, Driver: d, Context: ctxName}}
+	p, err := engine.BuildPlanOpts(ctx, cf, store, targets, engine.PlanOptions{
 		Backend: planPruneBackend(backend),
 	})
 	if err != nil {
@@ -306,17 +307,18 @@ func runApply(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	targets := []engine.Target{{Name: ctxName, Driver: d, Context: ctxName}}
 	// Before BuildPlanOpts: apply re-plans internally, and the plan
 	// phase refuses a missing target namespace — create it first when
-	// --create-namespace is set (otherwise the plan's refusal names
-	// the kubectl remedy).
+	// --create-namespace is set (otherwise the plan's refusal names the
+	// kubectl remedy).
 	if err := ensureTargetNamespace(ctx, d, cf.Target.Namespace); err != nil {
 		return err
 	}
 
 	// Apply re-plans internally against fresh state: no saved plans
 	// between plan and apply, so nothing goes stale.
-	p, err := engine.BuildPlanOpts(ctx, cf, store, d, engine.PlanOptions{
+	p, err := engine.BuildPlanOpts(ctx, cf, store, targets, engine.PlanOptions{
 		Backend: planPruneBackend(backend),
 	})
 	if err != nil {
@@ -348,7 +350,7 @@ func runApply(ctx context.Context) error {
 		return err
 	}
 
-	res, err := engine.Apply(ctx, cf, store, d, engine.ExecutorOptions{
+	res, err := engine.Apply(ctx, cf, store, targets, engine.ExecutorOptions{
 		Parallelism: flagParallelism,
 		Wait:        !flagNoWait,
 		WaitTimeout: flagWaitTimeout,
@@ -366,7 +368,7 @@ func runApply(ctx context.Context) error {
 	// onFailure: rollback — after the failed apply's record is
 	// terminal (Apply's deferred promote has run) and its results are
 	// printed, replay the previous restorable release.
-	rbErr := maybeAutoRollback(ctx, cf, store, d, backend, res)
+	rbErr := maybeAutoRollback(ctx, cf, store, targets, backend, res)
 	switch {
 	case printed != nil && rbErr != nil:
 		return fmt.Errorf("%w (auto-rollback failed: %v)", printed, rbErr)
@@ -384,7 +386,7 @@ func runApply(ctx context.Context) error {
 // delete-confirmation prompt (the run already failed — there is no
 // interactive plan to confirm) and prints its own results after the
 // apply's. Returns nil when no rollback is due.
-func maybeAutoRollback(ctx context.Context, cf *engine.CompiledFlow, store engine.Store, d driver.Driver, backend release.Backend, res *engine.RunResult) error {
+func maybeAutoRollback(ctx context.Context, cf *engine.CompiledFlow, store engine.Store, targets []engine.Target, backend release.Backend, res *engine.RunResult) error {
 	target, err := engine.AutoRollbackTarget(ctx, cf, backend, res)
 	if err != nil {
 		return err
@@ -393,7 +395,7 @@ func maybeAutoRollback(ctx context.Context, cf *engine.CompiledFlow, store engin
 		return nil
 	}
 	fmt.Fprintf(os.Stderr, "rolling back to release %d\n", target)
-	rbRes, rbErr := engine.Rollback(ctx, cf, store, d, target, engine.ExecutorOptions{
+	rbRes, rbErr := engine.Rollback(ctx, cf, store, targets, target, engine.ExecutorOptions{
 		Parallelism: flagParallelism,
 		Wait:        !flagNoWait,
 		WaitTimeout: flagWaitTimeout,
