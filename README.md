@@ -169,9 +169,10 @@ afon apply  -f examples/hello-app/flow.yaml --driver k8s --context k3d-dev
 
 - **Plan is read-only.** It uses server-side dry-run classification plus a label-scoped LIST for pruning (owner labels `afon.dev/flow` / `afon.dev/node`). Objects owned by another flow are refused, never adopted. The previous release's inventory covers the rest: objects the flow no longer owns, including a kind removed entirely, are deleted after a live read confirms them. Disable both halves with `--no-prune`.
 - **Deletes ask first.** If the plan contains deletes, apply prompts `plan deletes N object(s); apply these changes? [y/N]`. Non-interactive stdin (pipes, CI) refuses instead of guessing; pass `--yes` to proceed (`--auto-approve` is a hidden alias).
+- **The prompt covers plan-visible deletes only.** A node whose config is unknown until an upstream action runs (`known-after-apply`) can delete objects the prompt never showed. Run `afon render` first — a materialized flow freezes every input before plan, which gives the prompt full coverage and is the recommended shape for destructive changes.
 - **Non-local clusters ask first.** `apply`/`rollback` against a context whose server is neither localhost nor RFC1918 prompt (TTY) or refuse (CI), naming the context and server; pass `--yes`, or trust the context in `~/.afon/trusted-contexts`. `plan` only warns. See [Security model](docs/concepts/security-model.md).
 - **Apply waits for readiness** for Deployment/StatefulSet/DaemonSet rollouts, Job completion, and Pod containers. The default timeout is 5m (`--wait-timeout`); `0` means no deadline (the context bounds it); `--no-wait` skips.
-- **Namespace** comes from `spec.target.namespace` in the flow (required for the k8s driver). `--context` overrides `spec.target.context`. Apply and rollback create a missing namespace before writing anything — the target namespace plain (no labels), the build namespace `afon-build` with the PSA baseline labels kaniko needs; existing namespaces are never modified, and plan/validate/status/history never create anything.
+- **Namespace** comes from `spec.target.namespace` in the flow (required for the k8s driver). `--context` overrides `spec.target.context`. A missing target namespace fails apply unless you pass `--create-namespace` (or `rollback --create-namespace`), which creates it plain (no labels) before writing anything — without the flag the refusal names the `kubectl create namespace` remedy. The build namespace `afon-build` is created on demand when an image-build Job runs, with the PSA baseline labels kaniko needs; existing namespaces are never modified, and plan/validate/status/history never create anything.
 
 <details>
 <summary><b>Output details: plan header and stderr banner</b></summary>
@@ -194,7 +195,7 @@ Every apply writes an immutable release record (`afon.release.<flow>.v<N>`, a Se
 
 ```bash
 afon history  -f flow.yaml --driver k8s --context k3d-dev   # newest-first: SEQ STATUS TRIGGER AGE OBJECTS
-afon status   -f flow.yaml --driver k8s --context k3d-dev   # latest release vs live: missing / recreated / changed / extra
+afon status   -f flow.yaml --driver k8s --context k3d-dev   # last successful release vs live: missing / recreated / changed / extra
 afon rollback -f flow.yaml --driver k8s --context k3d-dev   # prompt-confirm replays the previous release; --to K picks one
 ```
 
