@@ -36,7 +36,19 @@ const (
 	// lockOpTimeout bounds lock maintenance calls made outside the
 	// caller's context (the renew loop, release teardown).
 	lockOpTimeout = 5 * time.Second
+	// lockStampLayout is metav1.MicroTime's JSON layout: acquireTime
+	// and renewTime are microTimes, and the API server parses them
+	// strictly — exactly six fractional digits, which RFC3339Nano's
+	// variable precision does not produce (envtest caught the
+	// resulting 400s).
+	lockStampLayout = "2006-01-02T15:04:05.000000Z07:00"
 )
+
+// lockStamp renders a lease timestamp the way metav1.MicroTime
+// marshals one: UTC, fixed microsecond precision.
+func lockStamp(now time.Time) string {
+	return now.UTC().Format(lockStampLayout)
+}
 
 var (
 	// lockRenewInterval is D/3: two failed renewals still leave margin
@@ -126,7 +138,7 @@ func (d *Driver) Lock(ctx context.Context, flow string) (driver.LockSession, err
 // newLockLease renders a fresh lease held by flow: acquire and renew
 // stamps are both now, so the age clock starts at zero.
 func newLockLease(namespace, flow string, now time.Time) *unstructured.Unstructured {
-	stamp := now.UTC().Format(time.RFC3339Nano)
+	stamp := lockStamp(now)
 	return &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "coordination.k8s.io/v1",
 		"kind":       "Lease",
@@ -146,7 +158,7 @@ func newLockLease(namespace, flow string, now time.Time) *unstructured.Unstructu
 // takeLock rewrites u into the caller's hold: new holder identity,
 // acquire and renew stamps reset to now.
 func takeLock(u *unstructured.Unstructured, flow string, now time.Time) error {
-	stamp := now.UTC().Format(time.RFC3339Nano)
+	stamp := lockStamp(now)
 	for field, value := range map[string]any{
 		"holderIdentity": flow,
 		"acquireTime":    stamp,
@@ -245,7 +257,7 @@ func (s *leaseSession) renew() error {
 	if holder := leaseHolder(u); holder != s.flow {
 		return fmt.Errorf("lease held by %q, not this run", holder)
 	}
-	stamp := time.Now().UTC().Format(time.RFC3339Nano)
+	stamp := lockStamp(time.Now())
 	if err := unstructured.SetNestedField(u.Object, stamp, "spec", "renewTime"); err != nil {
 		return fmt.Errorf("setting renewTime: %w", err)
 	}

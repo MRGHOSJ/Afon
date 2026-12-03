@@ -47,3 +47,30 @@ jobs:
       # survive between invocations). No cluster, no docker.
       - name: fake-driver e2e
         run: go test -race -count=1 -timeout 300s ./tests/...
+
+  # The Lease lock against a real API server: envtest's kube-apiserver
+  # + etcd catch what the dynamic fake cannot model (MicroTime stamp
+  # strictness, resourceVersion CAS conflicts, delete preconditions,
+  # true contention). Without KUBEBUILDER_ASSETS the test skips, so the
+  # unit jobs stay cluster-free.
+  envtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      # setup-envtest pinned to the repo's controller-runtime version;
+      # the asset version is pinned separately because it is what the
+      # test actually runs against (match local runs).
+      - name: install envtest assets
+        run: |
+          go install sigs.k8s.io/controller-runtime/tools/setup-envtest@v0.25.3
+          assets=$("$(go env GOPATH)/bin/setup-envtest" use 1.37.0 -p path)
+          echo "KUBEBUILDER_ASSETS=$assets" >> "$GITHUB_ENV"
+
+      - name: lease lock vs real apiserver
+        run: go test -race -count=1 -timeout 300s -run TestLeaseEnvtest -v ./pkg/driver/k8s/

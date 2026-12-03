@@ -351,6 +351,111 @@ PLAN4="$LOG_DIR/8-plan-restored.txt"
 assert_contains "$PLAN4" "^  apply +resource +none" "restored plan: apply=none"
 assert_not_contains "$PLAN4" "^  apply +(create|update|delete)" "restored plan: no diffs"
 
+step "concurrency: two applies race the target lock"
+# The loser must refuse before reserving a release sequence (design
+# rule 6: no history row) while the winner applies. Flipping
+# readinessProbe.periodSeconds gives the winner a real rollout to wait
+# out, so the lease is held for the whole contention window.
+sed -i.bak 's/periodSeconds: 2/periodSeconds: 3/' "$EXAMPLE/deploy/backend.yaml"
+rm -f "$EXAMPLE/deploy/backend.yaml.bak"
+BROKE_DEPLOY=1
+WIN_LOG="$LOG_DIR/9-conc-winner.txt"
+"$AFON" apply -f "$FLOW" --driver k8s --context "$CONTEXT" --auto-approve \
+  --wait-timeout 90s >"$WIN_LOG" 2>&1 &
+PID_WIN=$!
+# The winner holds afon-lock from early in its run; fire the loser only
+# once the lease exists and is still fresh (< fresh window), so the
+# refusal path is deterministic.
+for i in $(seq 1 60); do
+  if kubectl get lease afon-lock -n "$NS" >/dev/null 2>&1; then break; fi
+  sleep 0.5
+done
+kubectl get lease afon-lock -n "$NS" >/dev/null 2>&1 \
+  || { cat "$WIN_LOG" >&2; fail "winner never took the target lock"; }
+LOSE_LOG="$LOG_DIR/10-conc-loser.txt"
+set +e
+"$AFON" apply -f "$FLOW" --driver k8s --context "$CONTEXT" --auto-approve \
+  >"$LOSE_LOG" 2>&1
+rc_lose=$?
+set -e
+set +e
+wait "$PID_WIN"
+rc_win=$?
+set -e
+cat "$LOSE_LOG"
+[ "$rc_win" -eq 0 ] || { cat "$WIN_LOG" >&2; fail "winning apply exited $rc_win"; }
+[ "$rc_lose" -ne 0 ] || { cat "$WIN_LOG" >&2; fail "losing apply unexpectedly succeeded"; }
+assert_contains "$LOSE_LOG" "another apply is in progress: target lock" \
+  "loser refused with the lock error"
+HIST_RACE="$LOG_DIR/11-history-after-race.txt"
+"$AFON" history -f "$FLOW" --driver k8s --context "$CONTEXT" \
+  >"$HIST_RACE" 2>&1 || { cat "$HIST_RACE" >&2; fail "history after race"; }
+assert_contains "$HIST_RACE" "^4[ ]+succeeded" "winner recorded as row 4"
+rows="$(grep -cE '^[0-9]+[ ]' "$HIST_RACE" || true)"
+[ "$rows" = "4" ] || {
+  cat "$HIST_RACE" >&2
+  fail "history has $rows rows, want 4 (the loser left no row)"
+}
+# Restore the manifest; the cluster keeps periodSeconds 3 until the
+# next apply reverts it - that diff is the lock holder's work below.
+cp "$GOOD_DEPLOY" "$EXAMPLE/deploy/backend.yaml"
+BROKE_DEPLOY=0
+
+step "concurrency: kill -9 the holder, next apply steals after expiry"
+KILL_LOG="$LOG_DIR/12-conc-killed.txt"
+"$AFON" apply -f "$FLOW" --driver k8s --context "$CONTEXT" --auto-approve \
+  --wait-timeout 90s >"$KILL_LOG" 2>&1 &
+PID_KILL=$!
+for i in $(seq 1 60); do
+  if kubectl get lease afon-lock -n "$NS" >/dev/null 2>&1; then break; fi
+  sleep 0.5
+done
+kubectl get lease afon-lock -n "$NS" >/dev/null 2>&1 \
+  || { cat "$KILL_LOG" >&2; fail "holder never took the target lock"; }
+# Its pending record must land before the kill: Start writes it right
+# after the lock, so one history read (about a second) finds row 5.
+HIST_PEND="$LOG_DIR/13-history-pending.txt"
+for i in $(seq 1 10); do
+  "$AFON" history -f "$FLOW" --driver k8s --context "$CONTEXT" \
+    >"$HIST_PEND" 2>&1 || true
+  if grep -qE '^5[ ]+pending' "$HIST_PEND"; then break; fi
+  sleep 0.5
+done
+grep -qE '^5[ ]+pending' "$HIST_PEND" || {
+  cat "$HIST_PEND" >&2
+  cat "$KILL_LOG" >&2
+  fail "holder never reached a pending record"
+}
+kill -9 "$PID_KILL" 2>/dev/null || fail "kill -9 $PID_KILL"
+# The lease survives the kill: no Release ran, only expiry reclaims it.
+kubectl get lease afon-lock -n "$NS" >/dev/null 2>&1 \
+  || fail "lease vanished after kill -9"
+sleep 12 # past the fresh window: a fresh lease refuses instead of waiting
+STEAL_LOG="$LOG_DIR/14-conc-steal.txt"
+KILLED_AT="$(date +%s)"
+set +e
+"$AFON" apply -f "$FLOW" --driver k8s --context "$CONTEXT" --auto-approve \
+  >"$STEAL_LOG" 2>&1
+rc_steal=$?
+set -e
+NOW_AT="$(date +%s)"
+cat "$STEAL_LOG"
+[ "$rc_steal" -eq 0 ] || { cat "$STEAL_LOG" >&2; fail "apply after kill -9 exited $rc_steal"; }
+elapsed=$((NOW_AT - KILLED_AT))
+# From the kill: at most the 30s lease expiry plus polling overhead.
+# The lease was mid-life when this apply started, so it must also have
+# waited (poll-until-expiry) rather than proceeding instantly.
+[ "$elapsed" -le 50 ] || fail "steal took ${elapsed}s after kill -9, want <= 50s"
+[ "$elapsed" -ge 15 ] || fail "steal took ${elapsed}s: expiry wait never happened"
+kubectl get lease afon-lock -n "$NS" >/dev/null 2>&1 \
+  && fail "stealing apply did not release the lease"
+HIST_STEAL="$LOG_DIR/15-history-after-steal.txt"
+"$AFON" history -f "$FLOW" --driver k8s --context "$CONTEXT" \
+  >"$HIST_STEAL" 2>&1 || { cat "$HIST_STEAL" >&2; fail "history after steal"; }
+assert_contains "$HIST_STEAL" "^5[ ]+pending" "killed apply still pending (honest crash)"
+assert_contains "$HIST_STEAL" "^6[ ]+succeeded" "stealing apply recorded as row 6"
+
 echo ""
 echo "PASS: full lifecycle green (plan, apply, break, auto-rollback, history, status, convergence)"
+echo "      plus target-lock concurrency (contention refusal, kill -9 expiry steal)"
 echo "      logs in $LOG_DIR"

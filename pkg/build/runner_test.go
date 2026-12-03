@@ -308,7 +308,11 @@ func TestRunner_TimeoutSurfacesFailedMountEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := fastRunner(client)
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	// The deadline must outlast setup (namespace + job create) plus the
+	// first poll by a wide margin: under -race that setup alone can take
+	// tens of milliseconds, and the enrichment assertion needs at least
+	// one poll to have observed the pod.
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
 	_, err := r.RunJob(ctx, testNS, testJob("run6"), BuildContainerName)
 	if err == nil {
