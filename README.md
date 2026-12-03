@@ -200,9 +200,9 @@ afon rollback -f flow.yaml --driver k8s --context k3d-dev   # prompt-confirm rep
 ```
 
 - **`status`** diffs the last successful release's inventory against live objects; a newer failed or pending attempt appears as one `newest attempt` line (pass `--latest` to anchor on the newest record instead). A history that never succeeded prints an info line.
-- **`rollback --to K`** dry-runs first, replays K's recorded manifest streams as resource nodes (prompt-confirm for deletes, like apply), and appends a new `rolledback` record. Nothing is overwritten. `--to 0` (default) picks the newest restorable release before the latest.
-- **Automatic rollback:** a node with `onFailure: rollback` arms it. When any node fails (a readiness wait fails the node too), the previous release is restored automatically with a `rolling back to release K` notice on stderr, no prompt, and a `rolledback` record.
-- **Crash detection:** a fresh `pending` record blocks a concurrent apply (wait, or use `--takeover`). A stale one (>10 min) is reported as a probable crashed run and superseded by `--takeover`.
+- **`rollback --to K`** dry-runs first, replays K's recorded manifest streams as resource nodes (prompt-confirm for deletes, like apply), and appends a new record (`trigger: rollback`). Nothing is overwritten. `--to 0` (default) picks the newest restorable release before the latest.
+- **Automatic rollback:** a node with `onFailure: rollback` arms it. When any node fails (a readiness wait fails the node too), the previous release is restored automatically with a `rolling back to release K` notice on stderr, no prompt, and a new record (`trigger: auto`).
+- **Concurrent applies:** a per-target lock (a Lease named `afon-lock` in the target namespace) serializes applies — a second apply is refused with `another apply is in progress`; a crashed holder's lease expires within ~30s, so the next apply takes over automatically. The crashed run's leftover `pending` record is promoted to `failed` (`interrupted: pending since …`) by that next run.
 
 > [!WARNING]
 > Rollback restores recorded manifests only. It does not cover database migrations, volume contents, CRD schema changes, or anything outside the cluster (see design.md §3).

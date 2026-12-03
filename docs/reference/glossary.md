@@ -64,7 +64,8 @@ scoped pruning, rollback, and refusing foreign objects.
 
 **Pending**
 Release-record state meaning "an apply is (or was) in flight" — the
-concurrency guard; also the crash marker before `--takeover`.
+crash marker; the next run's `Start` promotes a leftover one to `failed`
+(`interrupted: pending since …`).
 
 **Plan** (`afon plan`)
 The read-only diff: what apply would do. Statuses: `will-run`, `cached`,
@@ -87,7 +88,8 @@ nodes. See [Reference grammar](reference-grammar.md).
 
 **Release record**
 One numbered account of an apply, stored as Secret
-`afon.release.<flow>.v<seq>`. States: pending/succeeded/failed/rolledback.
+`afon.release.<flow>.v<seq>`. States: pending/succeeded/failed
+(`rolledback` is reserved, never written).
 
 **Resource**
 A node kind that declares objects which should exist; diffed against
@@ -104,9 +106,10 @@ manager; conflicts surface as `--force-conflicts` decisions.
 **Server-side dry-run**
 The read-only API call plan uses to compute diffs without persisting.
 
-**Takeover** (`--takeover`)
-Crossing the 10-minute stale-pending window to recover from a crashed
-run. Fresh pending records always block.
+**Target lock**
+The per-target mutex serializing applies: a Lease named `afon-lock` in
+the target namespace (the fake driver locks a file beside its state).
+A crashed holder is taken over automatically when its 30s lease expires.
 
 **TypeVersion**
 A node type's behavior version, part of every cache key — bump it and

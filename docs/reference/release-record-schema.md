@@ -18,7 +18,7 @@ silently reading a future format is worse than failing.
 | `apiVersion` | string | yes | Must be `afon.release/v1` |
 | `flow` | string | yes | Flow name (`metadata.name`) |
 | `sequence` | int ≥ 1 | yes | Release number (`v1`, `v2`, …), assigned by `Start` |
-| `status` | enum | yes | `pending` \| `succeeded` \| `failed` \| `rolledback` |
+| `status` | enum | yes | `pending` \| `succeeded` \| `failed` \| `rolledback` (reserved — never written; rollback records are `succeeded`) |
 | `trigger` | enum | yes | `manual` (explicit apply) \| `rollback` (explicit rollback) \| `auto` (automatic failure rollback) |
 | `targets` | list of string | no | Deploy targets the release touched (the resolved kubeconfig context for k8s runs). Absent on records written before targets existed. |
 | `previousSequence` | int | no | Sequence this record succeeded (set by the backend) |
@@ -27,7 +27,7 @@ silently reading a future format is worse than failing.
 | `finishedAt` | timestamp | yes* | Required for every status **except** `pending` |
 | `manifests` | list | no | `{node, yaml}` — each resource node's YAML stream **exactly as applied**. Rollback replays these instead of re-rendering. |
 | `inventory` | list | no | Live objects claimed at record time (see below) |
-| `error` | string | no | Failure reason (also used for `superseded by --takeover: …`) |
+| `error` | string | no | Failure reason (crash promotion: `interrupted: pending since … (run never finalized)`) |
 
 \* Backends fill `finishedAt` at promote time.
 
@@ -52,35 +52,37 @@ silently reading a future format is worse than failing.
 ## Lifecycle and guards
 
 ```
-Start() ──► pending ──► succeeded | failed | rolledback
+Start() ──► pending ──► succeeded | failed
               ▲
-              └── concurrency guard: at most one per flow
+              └── concurrency is the lock's job, not the record's
 ```
 
 - **`Start` reserves the sequence and writes `pending` before any node
-  runs.** A fresh pending record always refuses a second apply:
+  runs.** The record refuses nothing — concurrent applies are
+  serialized by the per-target **lock** (a Lease named `afon-lock` in
+  the target namespace; the fake driver locks a file beside its
+  state). A second apply while the lock is held is refused:
   ```
-  another apply is in progress: release v3 for flow "hello" pending since …
+  another apply is in progress: target lock held by flow "hello"
   ```
-- **Staleness:** a pending record older than **10 minutes**
-  (`PendingStaleAfter`) is considered a crashed run:
-  ```
-  release v3 for flow "hello" is pending since … (probable crashed run); pass --takeover to override
-  ```
-  With `--takeover`, the stale record is promoted to `failed` with
-  `error: superseded by --takeover: pending since …`, and the new apply
-  proceeds. Fresh pending records block even with `--takeover`.
+- **Crash recovery:** a `pending` record with no live run is a crashed
+  run. The holder's lease expires on its own (30s duration, renewed
+  every 10s), so the next apply just takes the lock; its `Start` then
+  promotes the leftover record to `failed` with
+  `error: interrupted: pending since … (run never finalized)` before
+  reserving its own sequence. No flag, no staleness window.
 - **Retention:** the newest **10** records per flow are kept; older ones
   are pruned after each promote.
 - **Append-only:** nothing is ever edited in place — rollback writes a
-  new record; takeover marks the old one failed.
+  new record. The one exception is the crash promotion above, which
+  finalizes a `pending` record that will never finish.
 
 ## Status semantics
 
 | Status | Restorable as rollback target? | Inventory |
 |---|---|---|
 | `succeeded` | yes | full |
-| `rolledback` | yes (it applied manifests) | full |
+| `rolledback` | reserved — never written (rollback records are `succeeded`) | — |
 | `failed` | **no** — partial state, manifests success-only | claims live objects it touched (so later prunes can clean up) |
 | `pending` | no (not final) | — |
 

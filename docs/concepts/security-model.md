@@ -115,6 +115,7 @@ not half-manage cluster scope.
 | Namespaces | get, create (only with `--create-namespace` or the build path) |
 | Build namespace | create/get/list/delete Jobs; get/list/watch Pods; get Events (error surfacing) |
 | Release Secrets (target ns) | get/list/create/update/patch/delete — Afon's own records |
+| Target lock (`coordination.k8s.io` Leases) | get/create/update/delete the `afon-lock` Lease in the target namespace — serializes concurrent applies |
 
 Principle of least privilege still applies on your side: give the flow's
 identity the namespace-scoped role it needs, nothing cluster-wide.

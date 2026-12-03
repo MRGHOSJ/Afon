@@ -83,7 +83,7 @@ namespace:
 afon.release.<flow-name>.v<sequence>
 ```
 
-Holds status (`pending` → `succeeded`/`failed`/`rolledback`), timestamps,
+Holds status (`pending` → `succeeded`/`failed`), timestamps,
 the manifests as they were applied, and an inventory of live objects.
 `history`, `status`, and `rollback` read these. See
 [Release record schema](../reference/release-record-schema.md).
@@ -115,10 +115,11 @@ cmd/afon/          CLI (cobra commands, flag wiring)
 pkg/schema/        flow.yaml parsing, positions, ${...} extraction
 pkg/graph/         DAG, topological sort, cycle detection
 pkg/engine/        executor, cache, plan model, render, node registry
-pkg/driver/        driver interfaces + fake and Kubernetes implementations
+pkg/driver/        driver interfaces + fake and Kubernetes implementations (incl. the per-target lock)
 pkg/build/         pipeline nodes: git-source, image-build, Job runner
+pkg/checks/        pre-flight checks shared by plan and apply
 pkg/probe/         cluster profile probing (inspect)
-pkg/release/       release record model + staleness rules
+pkg/release/       release record model (incl. crash promotion of pending runs)
 docs/              this documentation + design decisions + roadmap
 examples/          placeholder-based example flows (all node types)
 demo/              local demo flows (not part of the docs)

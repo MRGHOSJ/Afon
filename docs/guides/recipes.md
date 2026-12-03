@@ -273,7 +273,7 @@ Deployment. On later runs with a cleared local cache, the anonymous
 afon apply -f flow.yaml --driver k8s --context k3d-dev
 # → node fails its readiness wait, afon prints "rolling back to release N"
 afon history -f flow.yaml --driver k8s --context k3d-dev
-# → v1 succeeded, v2 failed, v3 rolledback
+# → v1 succeeded, v2 failed, v3 succeeded (trigger: auto)
 ```
 
 ### Drill B — cache vs registry skip

@@ -13,21 +13,21 @@ afon.release.<flow-name>.v<sequence>
 ```
                 ┌──────────────┐
    Start() ───► │   pending    │  written BEFORE any node runs
-                └──────┬───────┘         (concurrency guard)
+                └──────┬───────┘         (the crash marker)
                        │
-        ┌──────────────┼───────────────┐
-        ▼              ▼               ▼
-  ┌───────────┐  ┌──────────┐   ┌────────────┐
-  │ succeeded │  │  failed  │   │ rolledback │
-  └───────────┘  └──────────┘   └────────────┘
+        ┌──────────────┴──────────────┐
+        ▼                             ▼
+  ┌───────────┐                ┌──────────┐
+  │ succeeded │                │  failed  │
+  └───────────┘                └──────────┘
 ```
 
 | Status | Meaning |
 |---|---|
-| `pending` | The apply is (or was) in flight. At most **one per flow** — it is the concurrency guard. |
-| `succeeded` | Every node finished; the record holds the applied manifests + inventory. |
-| `failed` | The run failed or was cancelled (Ctrl-C). Partial state is *inventoried* (live objects it touched are claimed so a later rollback can prune them); manifests stay success-only. |
-| `rolledback` | A rollback replay completed; `rolledBackTo` names the sequence it replayed. |
+| `pending` | The apply is (or was) in flight. A leftover `pending` record with no live run is a **crash marker** — the next run promotes it to `failed` before starting. |
+| `succeeded` | Every node finished; the record holds the applied manifests + inventory. Rollback replays also end here, distinguished by `trigger`. |
+| `failed` | The run failed or was cancelled (Ctrl-C), or was promoted from `pending` after a crash. Partial state is *inventoried* (live objects it touched are claimed so a later rollback can prune them); manifests stay success-only. |
+| `rolledback` | **Reserved** — in the enum but never written: rollback records are `succeeded` with `trigger: rollback` / `auto` and a `rolledBackTo` naming the sequence they replayed. |
 
 Triggers: `manual` (explicit apply), `rollback` (explicit rollback),
 `auto` (automatic failure rollback after a failed node).
@@ -35,22 +35,27 @@ Triggers: `manual` (explicit apply), `rollback` (explicit rollback),
 **Append-only:** a rollback never edits history — it writes a *new*
 record naming what it replayed. The newest 10 records per flow are kept.
 
-## Pending = crash detection and concurrency
+## Concurrency and crash detection
 
-Because `pending` is written before the first node runs:
+Applies to the same target are serialized by a **lock**, not by the
+records. The lock is a Lease named `afon-lock` in the target namespace
+(the fake driver locks a file beside its state):
 
-- A second `apply` while one is in flight is **refused**:
+- A second `apply` while the lock is held is **refused**:
   ```
-  another apply is in progress: release v3 for flow "hello" pending since 2026-11-16 09:00:00
+  another apply is in progress: target lock held by flow "hello"
   ```
-- If a previous run **crashed** (laptop slept, process killed), the
-  record stays `pending`. After **10 minutes** it is considered stale:
+- The holder renews every 10s for a 30s duration. A holder that
+  **crashed** (killed process, slept laptop) stops renewing; after the
+  remaining duration the next apply simply takes the lock over — no
+  flag, just re-run.
+- That next run then finds the crashed run's leftover `pending` record
+  and promotes it to `failed` before reserving its own sequence:
   ```
-  release v3 for flow "hello" is pending since ... (probable crashed run); pass --takeover to override
+  error: interrupted: pending since 2026-11-16 09:00:00 (run never finalized)
   ```
-  `--takeover` promotes the stale record to `failed` (marked
-  `superseded by --takeover`) and proceeds. **Fresh** pending records
-  always block — `--takeover` only crosses the 10-minute window.
+  Records guard nothing on their own — `pending` is purely the crash
+  marker.
 
 ## `history`
 
@@ -62,7 +67,7 @@ afon history -f flow.yaml --driver k8s --context <ctx>
 SEQ  STATUS     TRIGGER  AGE  OBJECTS
 7    succeeded  manual   23h  2
 6    failed     manual   23h  0
-5    rolledback rollback 2d   1
+5    succeeded  rollback 2d   1
 ```
 
 Newest first. `OBJECTS` is the inventory size. `-o json` for scripting.
@@ -102,7 +107,7 @@ afon rollback -f flow.yaml --driver k8s --context <ctx> --to 5   # replay v5
 - Prunes objects the target release does not own (owner labels).
 - Writes a **new** record (`trigger: rollback`, `rolledBackTo: N`).
 - Requires `--driver k8s` (fake driver has no records).
-- Same wait/confirm/takeover flags as `apply`.
+- Same wait/confirm flags as `apply`.
 - **Limits:** rollback cannot undo database migrations, volume contents,
   CRD schema changes, or anything outside the cluster.
 

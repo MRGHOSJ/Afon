@@ -129,25 +129,24 @@ adopts foreign objects.
 **Fix:** remove it from *that* flow, delete it manually, or rename yours
 — but don't fight the guard.
 
-### `another apply is in progress: release v3 for flow "hello" pending since …`
+### `another apply is in progress: target lock held by flow "…"`
 
-**Why:** a previous apply is (or was) still marked `pending` and is
-**fresh** (< 10 minutes).
-**Fix:** wait for it. Fresh pending records always block — even
-`--takeover` won't cross that window.
+**Why:** another apply (on this machine or elsewhere) holds this
+target's lock — a Lease named `afon-lock` in the target namespace,
+renewed every 10s while its apply runs. A holder younger than 10s is
+refused outright; an older one is polled until it releases, or until
+its 30s lease expires and this apply takes over.
+**Fix:** wait for the other apply to finish. If it crashed, the lease
+expires within ~30s of its last renewal — just re-run.
 
-### `release v3 for flow "hello" is pending since … (probable crashed run); pass --takeover to override`
+### `history` shows a `failed` record with `error: interrupted: pending since …`
 
-**Why:** a previous apply crashed (killed process, slept laptop) and the
-record has been `pending` for > 10 minutes.
-**Fix:**
-
-```bash
-afon apply -f flow.yaml --driver k8s --context <ctx> --takeover
-```
-
-The stale record is promoted to `failed` (marked
-`superseded by --takeover`) and the run proceeds.
+**Why:** that apply crashed (killed process, slept laptop) before it
+could finalize its record. The next apply found the leftover `pending`
+record and promoted it to `failed` with that error before starting —
+this is the crash marker doing its job.
+**Fix:** nothing. `history -o json` shows the exact time the record
+was pending since.
 
 ## Cancellation (Ctrl-C)
 

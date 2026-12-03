@@ -156,7 +156,6 @@ prompt and before anything is touched.
 | `--no-wait` | off | Do not wait for created/updated objects to become ready |
 | `--wait-timeout` | `5m` | Readiness wait limit (`0` = wait indefinitely) |
 | `--create-namespace` | off | Create the target namespace when missing (default: refuse, naming the `kubectl` remedy) |
-| `--takeover` | off | Supersede a **stale** (>10 min) pending record; fresh ones still block |
 
 ```bash
 afon apply -f flow.yaml --driver k8s --context k3d-dev
@@ -238,7 +237,6 @@ records the result as a **new** release (append-only). Requires
 | `--no-wait` | off | Do not wait for restored objects to become ready |
 | `--wait-timeout` | `5m` | Readiness wait limit (`0` = wait indefinitely) |
 | `--create-namespace` | off | Create the target namespace when missing (default: refuse, naming the `kubectl` remedy) |
-| `--takeover` | off | Supersede a stale pending record |
 
 ```bash
 afon rollback -f flow.yaml --driver k8s --context k3d-dev
@@ -263,5 +261,6 @@ schema changes, or other effects outside the cluster.
 - `--yes` pre-approves **every** prompt (non-local context trust and
   deletes); `--auto-approve` is a hidden alias of it. With no deletes
   and a local context, neither is needed.
-- `--takeover` only crosses the 10-minute stale-pending window; fresh
-  pending records always block (concurrency guard).
+- Concurrent applies to the same target are serialized by the
+  `afon-lock` Lease (fake driver: a file lock); a crashed holder is
+  taken over automatically when its 30s lease expires — no flag.
