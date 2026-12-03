@@ -57,17 +57,14 @@ type memBackend struct {
 	started      []release.Record
 	promoted     []release.Record
 	nextSeq      int
-	// takeover records the last Start's takeover flag.
-	takeover   bool
-	startErr   error
-	promoteErr error
+	startErr     error
+	promoteErr   error
 }
 
-func (m *memBackend) Start(ctx context.Context, rec release.Record, takeover bool) (release.Record, error) {
+func (m *memBackend) Start(ctx context.Context, rec release.Record) (release.Record, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.startCalls++
-	m.takeover = takeover
 	if m.startErr != nil {
 		return rec, m.startErr
 	}
@@ -325,38 +322,11 @@ func TestApplyNilBackend(t *testing.T) {
 	}
 }
 
-// TestApplyStartConcurrentRefusesBeforeRunning: a pending-record
-// refusal fails the apply before any node runs and never promotes.
-func TestApplyStartConcurrentRefusesBeforeRunning(t *testing.T) {
-	flow, d := recordFixture(t, map[string]driver.Op{"a": driver.OpCreate, "d": driver.OpCreate})
-	backend := &memBackend{startErr: &release.ErrConcurrentApply{
-		Flow: "rec", Sequence: 3, StartedAt: time.Now(),
-	}}
-
-	res, err := Apply(context.Background(), flow, NewMemoryStore(), []Target{{Driver: d}}, ExecutorOptions{Backend: backend})
-	var conc *release.ErrConcurrentApply
-	if !errors.As(err, &conc) {
-		t.Fatalf("err = %v, want *ErrConcurrentApply", err)
-	}
-	if conc.Sequence != 3 {
-		t.Errorf("err sequence = %d, want 3", conc.Sequence)
-	}
-	startCalls, promoteCalls, started, _ := backend.counts()
-	if startCalls != 1 || promoteCalls != 0 || started != 0 {
-		t.Fatalf("startCalls/promoteCalls/started = %d/%d/%d, want 1/0/0",
-			startCalls, promoteCalls, started)
-	}
-	if applied := d.applied; len(applied) != 0 {
-		t.Fatalf("driver applied %d batches — nothing may run after a refusal", len(applied))
-	}
-	if nodes := res.Snapshot(); len(nodes) != 0 {
-		t.Fatalf("refused apply recorded %d nodes, want 0", len(nodes))
-	}
-}
-
-// TestApplyStartErrorWarnsAndProceeds: a non-concurrency backend
-// failure degrades to a warning — the apply runs and succeeds without
-// a record (Start failed, so there is nothing to promote).
+// TestApplyStartErrorWarnsAndProceeds: a backend failure degrades to
+// a warning — the apply runs and succeeds without a record (Start
+// failed, so there is nothing to promote). Concurrency is refused by
+// the target lock before Start is ever called (see lock_test.go), so
+// no Start error fails an apply anymore.
 func TestApplyStartErrorWarnsAndProceeds(t *testing.T) {
 	flow, d := recordFixture(t, map[string]driver.Op{"a": driver.OpCreate, "d": driver.OpCreate})
 	backend := &memBackend{startErr: errors.New("secrets is forbidden")}
@@ -479,21 +449,15 @@ func (d *failingSecondReader) Read(ctx context.Context, owner driver.Owner, objs
 	return d.readerDriver.Read(ctx, owner, objs)
 }
 
-// TestApplyRecordOptionsPassThrough: Trigger and Takeover reach Start
-// unchanged (the rollback path and --takeover depend on it).
+// TestApplyRecordOptionsPassThrough: Trigger reaches Start unchanged
+// (the rollback and automatic-rollback paths depend on it).
 func TestApplyRecordOptionsPassThrough(t *testing.T) {
 	flow, d := recordFixture(t, map[string]driver.Op{"a": driver.OpCreate, "d": driver.OpCreate})
 	backend := &memBackend{}
 
 	if _, err := Apply(context.Background(), flow, NewMemoryStore(), []Target{{Driver: d}},
-		ExecutorOptions{Backend: backend, Trigger: release.TriggerRollback, Takeover: true}); err != nil {
+		ExecutorOptions{Backend: backend, Trigger: release.TriggerRollback}); err != nil {
 		t.Fatalf("Apply: %v", err)
-	}
-	backend.mu.Lock()
-	takeover := backend.takeover
-	backend.mu.Unlock()
-	if !takeover {
-		t.Error("Takeover did not reach Start")
 	}
 	if rec := backend.promoted[0]; rec.Trigger != release.TriggerRollback {
 		t.Errorf("trigger = %q, want rollback", rec.Trigger)

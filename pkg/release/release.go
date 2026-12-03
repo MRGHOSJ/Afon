@@ -1,8 +1,9 @@
-// Package release records one release per apply: the record model, the
-// Backend interface the engine writes through, and the pure staleness
-// rules that guard concurrent applies. It is stdlib-only — the
-// Kubernetes implementation lives in pkg/driver/k8s, test doubles live
-// with their tests.
+// Package release records one release per apply: the record model and
+// the Backend interface the engine writes through. It is stdlib-only —
+// the Kubernetes implementation lives in pkg/driver/k8s, test doubles
+// live with their tests. Concurrent applies are refused by the
+// target's exclusive lock (driver.Locker), not by records: a pending
+// record only marks a run in flight for status, never guards entry.
 package release
 
 import (
@@ -17,12 +18,6 @@ import (
 // future format is worse than failing loudly.
 const APIVersion = "afon.release/v1"
 
-// PendingStaleAfter bounds how long a pending record may sit before a
-// new apply may treat it as a crashed run. The window is deliberately
-// generous: it must exceed any plausible apply (waits included), and a
-// fresh pending record always blocks — only --takeover crosses it.
-const PendingStaleAfter = 10 * time.Minute
-
 // KeepCount is how many records the backend keeps per flow. The newest
 // KeepCount are retained; older ones are pruned after each Promote.
 const KeepCount = 10
@@ -32,7 +27,8 @@ type Status string
 
 const (
 	// StatusPending is written before scheduling: the apply is (or was)
-	// in flight. It is the concurrency guard — at most one per flow.
+	// in flight. The target lock keeps at most one per flow; status
+	// shows a pending record as an attempt that never finalized.
 	StatusPending Status = "pending"
 	// StatusSucceeded means every node finished without failure.
 	StatusSucceeded Status = "succeeded"
@@ -157,13 +153,6 @@ func (r Record) Validate() error {
 	return nil
 }
 
-// IsStale reports whether a pending record has outlived
-// PendingStaleAfter — long enough to treat as a crashed run rather
-// than a concurrent one. Only pending records can be stale.
-func (r Record) IsStale(now time.Time) bool {
-	return r.Status == StatusPending && now.Sub(r.StartedAt) > PendingStaleAfter
-}
-
 // Restorable reports whether this record's content represents a
 // successfully applied state a rollback can target. Failed records are
 // partial and never restorable; pending records are not final.
@@ -171,37 +160,17 @@ func (r Record) Restorable() bool {
 	return r.Status == StatusSucceeded || r.Status == StatusRolledBack
 }
 
-// ErrConcurrentApply reports another apply's pending record. Stale
-// tells the two refusal messages apart: a fresh pending record means
-// "wait", a stale one means "probable crashed run; --takeover".
-type ErrConcurrentApply struct {
-	Flow      string
-	Sequence  int
-	StartedAt time.Time
-	Stale     bool
-}
-
-func (e *ErrConcurrentApply) Error() string {
-	when := e.StartedAt.Format(time.RFC3339)
-	if e.Stale {
-		return fmt.Sprintf("release v%d for flow %q is pending since %s (probable crashed run); pass --takeover to override",
-			e.Sequence, e.Flow, when)
-	}
-	return fmt.Sprintf("another apply is in progress: release v%d for flow %q pending since %s",
-		e.Sequence, e.Flow, when)
-}
-
 // Backend persists release records for one flow. Every call takes a
 // context; implementations must be safe for concurrent use.
 type Backend interface {
 	// Start reserves the next sequence and writes the pending record
-	// before the apply schedules any node. It refuses with
-	// *ErrConcurrentApply when the flow already has a pending record
-	// that is fresh, or one that is stale while takeover is false. With
-	// takeover, a stale pending record is promoted to failed first. The
-	// returned record carries the assigned Sequence, PreviousSequence,
-	// and StartedAt with Status still pending.
-	Start(ctx context.Context, rec Record, takeover bool) (Record, error)
+	// before the apply schedules any node. A pending record found
+	// first is promoted to failed: applies hold the target's
+	// exclusive lock (driver.Locker), so a pending record can only
+	// outlive a crashed run, never a live writer. The returned record
+	// carries the assigned Sequence, PreviousSequence, and StartedAt
+	// with Status still pending.
+	Start(ctx context.Context, rec Record) (Record, error)
 	// Promote finalizes a record Start returned: status, finishedAt
 	// (filled when zero), manifests, inventory, and error. It also
 	// prunes records beyond KeepCount. The record is durably written

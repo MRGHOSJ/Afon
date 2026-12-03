@@ -36,7 +36,6 @@ var (
 	flagYes             bool
 	flagNoWait          bool
 	flagWaitTimeout     time.Duration
-	flagTakeover        bool
 	flagCreateNamespace bool
 	flagStrict          bool
 )
@@ -102,8 +101,6 @@ func newApplyCmd() *cobra.Command {
 		"how long to wait for created/updated objects to become ready (0 = wait indefinitely)")
 	cmd.Flags().BoolVar(&flagCreateNamespace, "create-namespace", false,
 		"create the flow's target namespace when it is missing (default: refuse and name the kubectl remedy)")
-	cmd.Flags().BoolVar(&flagTakeover, "takeover", false,
-		"supersede a stale pending release record (probable crashed run); fresh pending records still block")
 	cmd.Flags().BoolVar(&flagStrict, "strict", false,
 		"fail when pre-flight checks report warnings")
 	return cmd
@@ -355,7 +352,6 @@ func runApply(ctx context.Context) error {
 		Wait:        !flagNoWait,
 		WaitTimeout: flagWaitTimeout,
 		Backend:     backend,
-		Takeover:    flagTakeover,
 		Prune:       !flagNoPrune,
 		// The only Cluster wiring site: image-build builds in the
 		// cluster on a cache miss; rollback flows are synthetic
@@ -401,7 +397,6 @@ func maybeAutoRollback(ctx context.Context, cf *engine.CompiledFlow, store engin
 		WaitTimeout: flagWaitTimeout,
 		Backend:     backend,
 		Trigger:     release.TriggerAuto,
-		Takeover:    flagTakeover,
 		Prune:       !flagNoPrune,
 	})
 	if rbRes != nil {

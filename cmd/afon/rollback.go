@@ -57,8 +57,6 @@ With no --to, the release before the latest is replayed.`,
 		"how long to wait for restored objects to become ready (0 = wait indefinitely)")
 	cmd.Flags().BoolVar(&flagCreateNamespace, "create-namespace", false,
 		"create the flow's target namespace when it is missing (default: refuse and name the kubectl remedy)")
-	cmd.Flags().BoolVar(&flagTakeover, "takeover", false,
-		"supersede a stale pending release record (probable crashed run); fresh pending records still block")
 	return cmd
 }
 
@@ -124,7 +122,6 @@ func runRollback(ctx context.Context) error {
 		Wait:        !flagNoWait,
 		WaitTimeout: flagWaitTimeout,
 		Backend:     backend,
-		Takeover:    flagTakeover,
 		Prune:       !flagNoPrune,
 	})
 	return printRunOutcome(res, err)

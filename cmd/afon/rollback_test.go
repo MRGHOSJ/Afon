@@ -68,7 +68,7 @@ func (b *stubReleaseBackend) seed(rec release.Record) {
 	}
 }
 
-func (b *stubReleaseBackend) Start(_ context.Context, rec release.Record, _ bool) (release.Record, error) {
+func (b *stubReleaseBackend) Start(_ context.Context, rec release.Record) (release.Record, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.nextSeq++

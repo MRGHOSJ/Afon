@@ -34,9 +34,6 @@ type ExecutorOptions struct {
 	// paths default to release.TriggerRollback, and the automatic
 	// failure-rollback path passes release.TriggerAuto.
 	Trigger release.Trigger
-	// Takeover lets the record's Start supersede a stale pending
-	// record (CLI --takeover). Fresh pending records still block.
-	Takeover bool
 	// Prune lets the run delete recorded objects this flow no longer
 	// desires (inventory prune; CLI --no-prune clears it). Separate
 	// from Backend because records are written even when pruning is
@@ -104,11 +101,14 @@ func (s *runState) complete(id string, r NodeResult) []string {
 //   - when opts.Wait is set and the driver implements driver.Waiter,
 //     each resource node waits for the objects it created or updated
 //     before completing (rule: wait failures fail the node);
+//   - when the target implements driver.Locker, Apply holds the
+//     target's exclusive lock across the whole run: a concurrent
+//     apply is refused before any record or node exists, and the lock
+//     releases only after the record is promoted;
 //   - when opts.Backend is set, one release record per apply is
-//     reserved before any node runs (a concurrent apply is refused
-//     first, touching nothing) and promoted to succeeded/failed after
-//     the run — records are best-effort: their failures warn, never
-//     fail the apply.
+//     reserved before any node runs and promoted to succeeded/failed
+//     after the run — records are best-effort: their failures warn,
+//     never fail the apply.
 func Apply(ctx context.Context, cf *CompiledFlow, store Store, targets []Target, opts ExecutorOptions) (res *RunResult, err error) {
 	tgt, err := singleTarget(targets)
 	if err != nil {
@@ -126,10 +126,31 @@ func Apply(ctx context.Context, cf *CompiledFlow, store Store, targets []Target,
 		res:        newRunResult(),
 	}
 
-	// Release record: reserve the sequence before scheduling so a
-	// concurrent apply is refused before any node runs. Only the
-	// concurrency refusal fails the apply; every other backend error
-	// degrades to a warning and the run proceeds without a record.
+	// Target lock: refuse a concurrent apply before any record or
+	// node runs — the loser touches nothing (design rule 6). Defers
+	// run LIFO, so registering it before the record's finalize below
+	// means the record is promoted first, then the lock releases.
+	// Release runs detached from a cancelled apply ctx; a failed
+	// Release warns only — the lock self-heals at process exit or
+	// lease expiry.
+	if l, ok := d.(driver.Locker); ok {
+		held, lockErr := l.Lock(ctx, cf.Name)
+		if lockErr != nil {
+			return st.res, lockErr
+		}
+		defer func() {
+			rctx, rcancel := context.WithTimeout(context.Background(), lockReleaseTimeout)
+			defer rcancel()
+			if relErr := held.Release(rctx); relErr != nil {
+				st.res.AddWarning(fmt.Sprintf("releasing target lock: %v", relErr))
+			}
+		}()
+	}
+
+	// Release record: reserve the sequence before scheduling. The
+	// target lock above already excludes a concurrent apply, so every
+	// backend error — a refusal included — degrades to a warning and
+	// the run proceeds without a record.
 	var pending *release.Record
 	if opts.Backend != nil {
 		trigger := opts.Trigger
@@ -142,15 +163,11 @@ func Apply(ctx context.Context, cf *CompiledFlow, store Store, targets []Target,
 			Trigger:      trigger,
 			Targets:      targetNames(targets),
 			RolledBackTo: opts.RolledBackTo,
-		}, opts.Takeover)
-		var conc *release.ErrConcurrentApply
-		switch {
-		case startErr == nil:
-			pending = &started
-		case errors.As(startErr, &conc):
-			return st.res, startErr
-		default:
+		})
+		if startErr != nil {
 			st.res.AddWarning(fmt.Sprintf("release record not started: %v", startErr))
+		} else {
+			pending = &started
 		}
 	}
 	if pending != nil {
@@ -489,6 +506,13 @@ func formatChanges(changed []driver.Diff) string {
 // recordTimeout bounds record promotion. It runs detached from the
 // apply's context: a cancelled run must still record what happened.
 const recordTimeout = 15 * time.Second
+
+// lockReleaseTimeout bounds the detached Release of the target lock
+// after a run. It covers stopping the driver's renew loop (at most the
+// lock operation timeout) plus the release call itself; a stuck
+// release only delays the next apply until process exit or lease
+// expiry frees the lock anyway.
+const lockReleaseTimeout = 10 * time.Second
 
 // finalizeRecord promotes the pending record to its terminal status.
 // Inventory claims ownership of what is actually live, so it is

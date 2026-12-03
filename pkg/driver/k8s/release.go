@@ -87,10 +87,11 @@ func (d *Driver) Backend(flow string) (*SecretBackend, error) {
 }
 
 // Start reserves the next sequence and writes the pending record
-// (release.Backend). A pending record blocks: fresh ones always,
-// stale ones unless takeover — which promotes the stale record to
-// failed first. Create races re-list and retry.
-func (b *SecretBackend) Start(ctx context.Context, rec release.Record, takeover bool) (release.Record, error) {
+// (release.Backend). A pending record found first is promoted to
+// failed: the engine holds the target's exclusive lock (see lock.go),
+// so a pending record can only outlive a crashed run. Create races
+// re-list and retry.
+func (b *SecretBackend) Start(ctx context.Context, rec release.Record) (release.Record, error) {
 	if rec.Flow != b.flow {
 		return rec, fmt.Errorf("release backend for flow %q received a record for flow %q", b.flow, rec.Flow)
 	}
@@ -112,19 +113,10 @@ func (b *SecretBackend) Start(ctx context.Context, rec release.Record, takeover 
 			}
 		}
 		if pending != nil {
-			stale := pending.IsStale(time.Now())
-			if !takeover || !stale {
-				return rec, &release.ErrConcurrentApply{
-					Flow:      b.flow,
-					Sequence:  pending.Sequence,
-					StartedAt: pending.StartedAt,
-					Stale:     stale,
-				}
-			}
 			superseded := *pending
 			superseded.Status = release.StatusFailed
 			superseded.FinishedAt = time.Now()
-			superseded.Error = fmt.Sprintf("superseded by --takeover: pending since %s",
+			superseded.Error = fmt.Sprintf("interrupted: pending since %s (run never finalized)",
 				pending.StartedAt.Format(time.RFC3339))
 			if err := b.write(ctx, superseded); err != nil {
 				return rec, err
@@ -262,7 +254,7 @@ func (b *SecretBackend) create(ctx context.Context, rec release.Record) error {
 	return nil
 }
 
-// write replaces an existing record's Secret (Start's takeover
+// write replaces an existing record's Secret (Start's interrupted-run
 // promotion and Promote both go through it).
 func (b *SecretBackend) write(ctx context.Context, rec release.Record) error {
 	sec, err := b.secretObject(rec)

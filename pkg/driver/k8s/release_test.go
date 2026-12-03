@@ -57,7 +57,7 @@ func TestSecretBackendStartCreatesPending(t *testing.T) {
 	b, dyn := newReleaseBackend(t, testFlow)
 	ctx := context.Background()
 
-	started, err := b.Start(ctx, release.Record{Flow: testFlow, Trigger: release.TriggerManual}, false)
+	started, err := b.Start(ctx, release.Record{Flow: testFlow, Trigger: release.TriggerManual})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -112,12 +112,12 @@ func TestSecretBackendSequenceMonotonic(t *testing.T) {
 			t.Fatalf("Promote v%d: %v", rec.Sequence, err)
 		}
 	}
-	r1, err := b.Start(ctx, release.Record{Flow: testFlow}, false)
+	r1, err := b.Start(ctx, release.Record{Flow: testFlow})
 	if err != nil {
 		t.Fatalf("Start 1: %v", err)
 	}
 	promote(r1)
-	r2, err := b.Start(ctx, release.Record{Flow: testFlow}, false)
+	r2, err := b.Start(ctx, release.Record{Flow: testFlow})
 	if err != nil {
 		t.Fatalf("Start 2: %v", err)
 	}
@@ -125,7 +125,7 @@ func TestSecretBackendSequenceMonotonic(t *testing.T) {
 		t.Fatalf("v2 prev = %d, want 1", r2.PreviousSequence)
 	}
 	promote(r2)
-	r3, err := b.Start(ctx, release.Record{Flow: testFlow}, false)
+	r3, err := b.Start(ctx, release.Record{Flow: testFlow})
 	if err != nil {
 		t.Fatalf("Start 3: %v", err)
 	}
@@ -134,81 +134,49 @@ func TestSecretBackendSequenceMonotonic(t *testing.T) {
 	}
 }
 
-func TestSecretBackendFreshPendingBlocks(t *testing.T) {
+func TestSecretBackendStartPromotesPending(t *testing.T) {
 	b, _ := newReleaseBackend(t, testFlow)
 	ctx := context.Background()
 
-	if _, err := b.Start(ctx, release.Record{Flow: testFlow}, false); err != nil {
+	// Seed v1 pending — recent. Start must promote it, not refuse:
+	// the engine holds the target lock, so a pending record can only
+	// outlive a crashed run.
+	if _, err := b.Start(ctx, release.Record{Flow: testFlow}); err != nil {
 		t.Fatalf("Start 1: %v", err)
 	}
-	// Fresh pending blocks even with takeover: the window has not
-	// elapsed, so the first apply is presumed alive.
-	for _, takeover := range []bool{false, true} {
-		_, err := b.Start(ctx, release.Record{Flow: testFlow}, takeover)
-		conc, ok := err.(*release.ErrConcurrentApply)
-		if !ok {
-			t.Fatalf("takeover=%v: err = %v, want *ErrConcurrentApply", takeover, err)
-		}
-		if conc.Stale {
-			t.Errorf("takeover=%v: Stale = true for a fresh pending record", takeover)
-		}
-		if conc.Sequence != 1 || conc.Flow != testFlow {
-			t.Errorf("takeover=%v: err = %+v, want flow/seq web/1", takeover, conc)
-		}
-		if msg := conc.Error(); !strings.Contains(msg, "another apply is in progress") {
-			t.Errorf("fresh refusal message: %q", msg)
-		}
-	}
-}
-
-func TestSecretBackendStalePendingBlocksWithoutTakeover(t *testing.T) {
-	b, _ := newReleaseBackend(t, testFlow)
-	ctx := context.Background()
-
-	staleAt := time.Now().Add(-release.PendingStaleAfter - time.Minute)
-	seed(t, b, seedRec(1, release.StatusPending, staleAt))
-
-	_, err := b.Start(ctx, release.Record{Flow: testFlow}, false)
-	conc, ok := err.(*release.ErrConcurrentApply)
-	if !ok {
-		t.Fatalf("err = %v, want *ErrConcurrentApply", err)
-	}
-	if !conc.Stale {
-		t.Fatal("Stale = false for a pending record past PendingStaleAfter")
-	}
-	msg := conc.Error()
-	if !strings.Contains(msg, "probable crashed run") || !strings.Contains(msg, "--takeover") {
-		t.Fatalf("stale refusal message: %q", msg)
-	}
-}
-
-func TestSecretBackendTakeoverSupersedesStale(t *testing.T) {
-	b, _ := newReleaseBackend(t, testFlow)
-	ctx := context.Background()
-
-	staleAt := time.Now().Add(-release.PendingStaleAfter - time.Minute)
-	seed(t, b, seedRec(1, release.StatusPending, staleAt))
-
-	next, err := b.Start(ctx, release.Record{Flow: testFlow}, true)
+	next, err := b.Start(ctx, release.Record{Flow: testFlow})
 	if err != nil {
-		t.Fatalf("Start with takeover: %v", err)
+		t.Fatalf("Start over pending: %v", err)
 	}
 	if next.Sequence != 2 || next.PreviousSequence != 1 {
 		t.Fatalf("seq/prev = %d/%d, want 2/1", next.Sequence, next.PreviousSequence)
 	}
-
 	old, ok, err := b.Get(ctx, 1)
 	if err != nil || !ok {
 		t.Fatalf("Get(1): ok=%v err=%v", ok, err)
 	}
 	if old.Status != release.StatusFailed {
-		t.Fatalf("superseded status = %q, want failed", old.Status)
+		t.Fatalf("promoted status = %q, want failed", old.Status)
 	}
-	if !strings.Contains(old.Error, "superseded by --takeover") {
-		t.Fatalf("superseded error = %q", old.Error)
+	if !strings.Contains(old.Error, "interrupted: pending since") {
+		t.Fatalf("promoted error = %q", old.Error)
 	}
 	if old.FinishedAt.IsZero() {
-		t.Fatal("superseded record has no FinishedAt")
+		t.Fatal("promoted record has no FinishedAt")
+	}
+
+	// An hours-old pending behaves identically — there is no
+	// staleness window anymore, only the lock.
+	seed(t, b, seedRec(3, release.StatusPending, time.Now().Add(-2*time.Hour)))
+	if _, err := b.Start(ctx, release.Record{Flow: testFlow}); err != nil {
+		t.Fatalf("Start over old pending: %v", err)
+	}
+	third, ok, err := b.Get(ctx, 3)
+	if err != nil || !ok {
+		t.Fatalf("Get(3): ok=%v err=%v", ok, err)
+	}
+	if third.Status != release.StatusFailed {
+		t.Fatalf("old pending promoted to %q, want failed", third.Status)
 	}
 }
 
@@ -220,7 +188,7 @@ func TestSecretBackendKeepCount(t *testing.T) {
 	for seq := 1; seq <= 12; seq++ {
 		seed(t, b, seedRec(seq, release.StatusSucceeded, base.Add(time.Duration(seq)*time.Minute)))
 	}
-	rec, err := b.Start(ctx, release.Record{Flow: testFlow}, false)
+	rec, err := b.Start(ctx, release.Record{Flow: testFlow})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -256,7 +224,7 @@ func TestSecretBackendPromotePendingRefused(t *testing.T) {
 	b, _ := newReleaseBackend(t, testFlow)
 	ctx := context.Background()
 
-	rec, err := b.Start(ctx, release.Record{Flow: testFlow}, false)
+	rec, err := b.Start(ctx, release.Record{Flow: testFlow})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -270,7 +238,7 @@ func TestSecretBackendPromoteRoundTrip(t *testing.T) {
 	b, _ := newReleaseBackend(t, testFlow)
 	ctx := context.Background()
 
-	rec, err := b.Start(ctx, release.Record{Flow: testFlow, Trigger: release.TriggerRollback}, false)
+	rec, err := b.Start(ctx, release.Record{Flow: testFlow, Trigger: release.TriggerRollback})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -318,7 +286,7 @@ func TestSecretBackendEmptyFlow(t *testing.T) {
 
 func TestSecretBackendFlowMismatch(t *testing.T) {
 	b, _ := newReleaseBackend(t, testFlow)
-	_, err := b.Start(context.Background(), release.Record{Flow: "other"}, false)
+	_, err := b.Start(context.Background(), release.Record{Flow: "other"})
 	if err == nil || !strings.Contains(err.Error(), "flow") {
 		t.Fatalf("Start with wrong flow: err = %v", err)
 	}

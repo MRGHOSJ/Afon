@@ -181,29 +181,6 @@ func TestStatusAndTriggerValid(t *testing.T) {
 	}
 }
 
-func TestIsStale(t *testing.T) {
-	now := time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC)
-	cases := []struct {
-		name string
-		rec  Record
-		want bool
-	}{
-		{"fresh pending", Record{Status: StatusPending, StartedAt: now.Add(-5 * time.Minute)}, false},
-		{"just under the boundary", Record{Status: StatusPending, StartedAt: now.Add(-PendingStaleAfter)}, false},
-		{"past the boundary", Record{Status: StatusPending, StartedAt: now.Add(-PendingStaleAfter - time.Second)}, true},
-		{"old pending", Record{Status: StatusPending, StartedAt: now.Add(-time.Hour)}, true},
-		{"stale-looking but succeeded", Record{Status: StatusSucceeded, StartedAt: now.Add(-time.Hour)}, false},
-		{"stale-looking but failed", Record{Status: StatusFailed, StartedAt: now.Add(-time.Hour)}, false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := tc.rec.IsStale(now); got != tc.want {
-				t.Fatalf("IsStale = %v, want %v", got, tc.want)
-			}
-		})
-	}
-}
-
 func TestRestorable(t *testing.T) {
 	cases := map[Status]bool{
 		StatusPending:    false,
@@ -216,33 +193,5 @@ func TestRestorable(t *testing.T) {
 		if got := rec.Restorable(); got != want {
 			t.Errorf("Record{Status:%q}.Restorable() = %v, want %v", st, got, want)
 		}
-	}
-}
-
-func TestErrConcurrentApplyMessages(t *testing.T) {
-	started := time.Date(2026, 11, 13, 10, 0, 0, 0, time.UTC)
-
-	fresh := &ErrConcurrentApply{Flow: "web", Sequence: 4, StartedAt: started}
-	msg := fresh.Error()
-	if !strings.Contains(msg, "another apply is in progress") {
-		t.Errorf("fresh message missing wait phrasing: %q", msg)
-	}
-	if !strings.Contains(msg, "v4") || !strings.Contains(msg, `"web"`) {
-		t.Errorf("fresh message missing sequence/flow: %q", msg)
-	}
-	if strings.Contains(msg, "--takeover") {
-		t.Errorf("fresh message must not offer --takeover (it only works on stale records): %q", msg)
-	}
-
-	stale := &ErrConcurrentApply{Flow: "web", Sequence: 4, StartedAt: started, Stale: true}
-	msg = stale.Error()
-	if !strings.Contains(msg, "probable crashed run") {
-		t.Errorf("stale message missing crash phrasing: %q", msg)
-	}
-	if !strings.Contains(msg, "--takeover") {
-		t.Errorf("stale message missing --takeover: %q", msg)
-	}
-	if !strings.Contains(msg, started.Format(time.RFC3339)) {
-		t.Errorf("stale message missing pending-since time: %q", msg)
 	}
 }

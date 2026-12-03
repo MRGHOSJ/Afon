@@ -19,10 +19,9 @@ import (
 // resource nodes call Plan and Apply concurrently (engine rule 6).
 // Apply is atomic per call — new state is built in memory, written once
 // with temp-and-rename, and only then swapped in; a failure midway leaves
-// the previous state (memory and file) untouched.
-//
-// Known gap (engine rule 6): two processes writing the same state file at
-// the same time are not coordinated; file locking lands with inventory.
+// the previous state (memory and file) untouched. Across processes, Lock
+// (see lock.go) serializes applies that share a state file: the engine
+// holds the driver's Locker for the whole run.
 type Driver struct {
 	mu      sync.Mutex
 	objects map[string]driver.Object
