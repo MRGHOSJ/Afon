@@ -452,7 +452,10 @@ kubectl get lease afon-lock -n "$NS" >/dev/null 2>&1 \
 HIST_STEAL="$LOG_DIR/15-history-after-steal.txt"
 "$AFON" history -f "$FLOW" --driver k8s --context "$CONTEXT" \
   >"$HIST_STEAL" 2>&1 || { cat "$HIST_STEAL" >&2; fail "history after steal"; }
-assert_contains "$HIST_STEAL" "^5[ ]+pending" "killed apply still pending (honest crash)"
+# The killed run was pending when observed above; the stealing apply's
+# Start then marks the interrupted record failed (never finalized).
+assert_contains "$HIST_STEAL" "^5[ ]+failed" \
+  "killed apply marked failed (interrupted by the next run)"
 assert_contains "$HIST_STEAL" "^6[ ]+succeeded" "stealing apply recorded as row 6"
 
 echo ""
