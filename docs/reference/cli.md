@@ -9,10 +9,11 @@ Global (persistent) flags — available on every command:
 | Flag | Default | Meaning |
 |---|---|---|
 | `--kubeconfig` | *(kubeconfig default)* | Path to the kubeconfig file |
-| `--context` | *(current context)* | Kubeconfig context name to use |
+| `--context` | *(none)* | Kubeconfig context name. `inspect` falls back to the current context; k8s `plan`/`apply`/`rollback` require this **or** `spec.target.context` in the flow — if both are set they must agree (mismatch is an error, not an override). |
 
 Exit codes: **0** success · **1** error (validation, apply failure,
-Ctrl-C cancellation, `render --check` staleness).
+Ctrl-C cancellation, `render --check` staleness). `status` always exits 0 —
+parse `-o json` if you need to gate on divergence.
 
 Banners (driver/cluster info) go to **stderr**; `-o json` payloads go to
 **stdout**, so redirection stays parseable.
@@ -21,7 +22,7 @@ Banners (driver/cluster info) go to **stderr**; `-o json` payloads go to
 
 ## `afon` (root)
 
-> afon inspects Kubernetes clusters
+> Afon — plan, apply, and roll back Kubernetes changes from a flow file
 
 Prints the command list. No behavior of its own.
 
@@ -82,7 +83,7 @@ they never re-render implicitly.
 |---|---|---|
 | `-f, --file` | `flow.yaml` | Path to the flow file |
 | `--node` | — | Render only this node plus its action ancestors |
-| `--all` | off | Render every materializable node |
+| `--all` | off | Render every action node (default: materialized nodes only) |
 | `--force` | off | Overwrite hand-edited / non-Afon files |
 | `--check` | off | Compare only; **exit 1** if stale (prints would-be content) |
 | `--out` | — | Write to this path instead of the node's `out:` |
@@ -132,8 +133,8 @@ afon plan -f flow.yaml --driver k8s --context k3d-dev
 afon plan -f flow.yaml -o json
 ```
 
-Statuses: `will-run`, `cached`, `create`, `update`, `none`,
-`known-after-apply` — see [Plans](../concepts/plans.md).
+Statuses: `will-run`, `cached`, `file`, `create`, `update`, `delete`,
+`none`, `known-after-apply` — see [Plans](../concepts/plans.md).
 
 ---
 
@@ -172,6 +173,9 @@ nodes, terminal `failed` record, exit 1.
 
 > List this flow's release records, newest first
 
+**Needs `--driver k8s --context <ctx>`** — the default `fake` driver has
+no records and refuses with `release records require the k8s driver`.
+
 | Flag | Default | Meaning |
 |---|---|---|
 | `-f, --file` | `flow.yaml` | Path to the flow file |
@@ -196,12 +200,16 @@ Keeps the newest 10 records per flow.
 
 > Compare live cluster state against the latest release record
 
+**Needs `--driver k8s --context <ctx>`** — the default `fake` driver has
+no records and refuses with `release records require the k8s driver`.
+
 Anchors on the **last successful** release: compares its inventory
 hashes against live objects, and when a newer attempt failed or is
 still pending, prints one `newest attempt vN: …` line so a broken run
 never hides the state you actually have. Pass `--latest` to anchor on
 the newest record instead (the attempt line is then the report).
-Exit **0** when the comparison matches.
+**Always exits 0** once the comparison runs — divergence is in the
+output, not the exit code; use `-o json` to gate in CI.
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -226,7 +234,8 @@ afon status -f flow.yaml --driver k8s --context k3d-dev
 Replays the target release's **recorded manifests exactly as applied**
 (does not re-render the flow), prunes what that release doesn't own, and
 records the result as a **new** release (append-only). Requires
-`--driver k8s`.
+`--driver k8s --context <ctx>` — the default `fake` driver refuses with
+`release records require the k8s driver`.
 
 **All `plan` flags**, plus:
 
@@ -250,7 +259,11 @@ schema changes, or other effects outside the cluster.
 
 ## Flag interactions worth knowing
 
-- `--context` (global) overrides `spec.target.context` in the flow.
+- `--context` (global) and `spec.target.context` must **agree** if both
+  are set — Afon errors on a mismatch rather than letting one silently
+  win. For k8s `plan`/`apply`/`rollback`, one of the two is required;
+  the kubeconfig's current context is never used implicitly (`inspect`
+  is the exception — it falls back to the current context).
 - `--driver` is **never** read from the flow file — you always say where
   execution happens.
 - `--state-dir` moves cache + fake state; default is the flow file's

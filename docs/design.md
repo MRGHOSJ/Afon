@@ -1,8 +1,13 @@
 # Afon design doc
 
-Status: draft v3 · Scope: the thin slice (prebuilt image → plan → apply → wait → release → rollback), plus the apply safeguards settled before release records
+Status: **internal ADR archive** (not user documentation) · Scope: the thin slice (prebuilt image → plan → apply → wait → release → rollback), plus the apply safeguards settled before release records
 
-Afon is a remote, cluster-aware delivery pipeline for Kubernetes and k3s. This document fixes four decisions the engine depends on: how nodes behave (action vs. resource), what the cluster profile contains, what a release record stores, and what a flow file looks like. Anything not covered here is out of scope for v1.
+> Sections below mix settled decisions with notes on direction. Where this
+> file and the shipped code disagree, code wins — the user-facing contract
+> is the [README status table](https://github.com/MRGHOSJ/afon#status) and
+> the rest of `docs/`.
+
+Afon is a local-first CLI for Kubernetes delivery. This document fixes four decisions the engine depends on: how nodes behave (action vs. resource), what the cluster profile contains, what a release record stores, and what a flow file looks like. Anything not covered here is out of scope for v1.
 
 ## 1. Action vs. resource model
 
@@ -10,7 +15,7 @@ Every node in a flow is one of two kinds. The kind belongs to the **node type**,
 
 | | Action | Resource |
 |---|---|---|
-| Examples | `git-source`, `image-build`, `trivy-scan`, `image-ref` | `k8s-apply` |
+| Examples | `git-source`, `image-build`, `image-ref` | `k8s-apply`, `fake-object` |
 | Meaning | Runs something, produces outputs (digest, commit SHA, scan result) | Describes objects that should exist in the cluster |
 | Identity | Content-addressed: hash of its inputs | Name and namespace in the cluster, tracked by an inventory |
 | Plan means | Compute the cache key and compare it to the last release: `cached` or `will run` | Server-side dry-run apply, then diff against live objects: `create`, `update`, `none`, `delete` |
@@ -27,8 +32,8 @@ key = sha256(canonicalJSON{ type, typeVersion, resolvedConfig })
 - Canonical JSON (sorted keys, no whitespace, numbers normalized so `1` and `1.0` hash alike), or equal inputs hash differently between runs.
 - `resolvedConfig` has all `${...}` references substituted with their resolved values, so upstream outputs enter the key only through what this node actually references (rule 3 below).
 - `typeVersion` is included so a change to a node's code invalidates its cache.
-- A cache hit is **verified**, not trusted. A recorded image digest is only valid if the registry still has it.
-- Scans carry a time or database dimension (Trivy DB version, or a 24h TTL). An unchanged image can gain new CVEs, so a cached "clean" result must expire.
+- A cache hit is **trusted, not verified** — `Store.Verify` is a Phase-2 stub that always returns true. The intended rule: a recorded image digest is only valid if the registry still has it.
+- Scans carry a time or database dimension (Trivy DB version, or a 24h TTL) — **not implemented** (no scanner nodes exist). An unchanged image can gain new CVEs, so a cached "clean" result must expire once scans ship.
 - Secrets enter the key as a reference name, never as a value.
 
 **Outputs feed resources.** `image-build` outputs a digest, and the manifests consume it. Deploys are by digest, never by tag, so a rollback restores exactly what ran before.
@@ -231,7 +236,7 @@ These decisions landed with the apply-safeguard stage; each exists to stop a spe
 
 ## 7. Open questions
 
-1. Name and schema group: the code uses `afon`, and it ends up in labels and API versions, so settle it before the first release.
+1. ~~Name and schema group~~ — **resolved:** `afon`, schema group `afon.dev`, flow `afon.dev/flow/v1`.
 2. Hooks (migrations that must finish before a Deployment): excluded from v1, with `needs` as the likely mechanism.
 3. Release storage: in-cluster Secrets now. Revisit an external backend if cluster loss matters.
 4. ~~Where the engine/driver boundary sits for readiness~~ — **resolved:** the engine owns the gate policy (`ExecutorOptions.Wait`), the driver reports status (`driver.Waiter`).

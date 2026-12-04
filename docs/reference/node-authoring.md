@@ -12,7 +12,7 @@ A node type is a Go type implementing `engine.NodeType`:
 type NodeType interface {
     Type() string            // the name users write in flow.yaml
     TypeVersion() string     // cache-busting version (see below)
-    Kind() Kind              // KindAction or KindKindResource — registered in code
+    Kind() Kind              // KindAction or KindResource — registered in code
     Validate(cfg any) error  // structural check at compile time
     DeclaredOutputs() []string
 }

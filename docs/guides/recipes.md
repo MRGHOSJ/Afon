@@ -43,7 +43,7 @@ spec:
 
 ```bash
 afon validate -f examples/fake-driver/flow.yaml
-afon plan     -f examples/fake-driver/flow.yaml    # will-run + create
+afon plan     -f examples/fake-driver/flow.yaml    # will-run + known-after-apply (digest not computed yet)
 afon apply    -f examples/fake-driver/flow.yaml    # writes .afon/fake-state.json
 afon plan     -f examples/fake-driver/flow.yaml    # cached + none
 ```

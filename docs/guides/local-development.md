@@ -87,8 +87,8 @@ go test ./... -race -count=1 -timeout 300s
 go build -o afon.exe ./cmd/afon     # rebuild the CLI, then try it on demo/
 ```
 
-(That is the project's own gate — see the repository
-[Roadmap](../ROADMAP.md) rules.)
+(That is the project's own gate: `gofmt`, `go vet`, `go build`,
+`go test -race ./...`.)
 
 ## Ports and firewalls
 
@@ -107,6 +107,7 @@ afon plan -f flow.yaml --driver k8s --context k3d-dev
 
 Afon never guesses: the plan header prints the context and namespace it
 is about to touch, before anything runs. You can also pin it in the flow
-via `spec.target.context` (the `--context` flag wins).
+via `spec.target.context` — if both are set they must agree (mismatch is
+an error); k8s plan/apply require one of the two.
 
 Next: [Troubleshooting](troubleshooting.md).

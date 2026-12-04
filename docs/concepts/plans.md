@@ -11,6 +11,7 @@ executing anything.
 |---|---|
 | `will-run` | Cache miss — the node will execute on apply. |
 | `cached` | Cache hit — inputs unchanged; apply will skip it. |
+| `file` | Materialized node (`out:` set): plan read the rendered file from disk (written by `afon render`). Plan never re-renders — a missing file is an error naming `render`. |
 | `will-run (inputs unknown until "src" runs)` | The node depends on an action that hasn't been resolved yet (plan doesn't execute actions, so downstream cache keys can't be computed until apply runs them). |
 
 ### Resource nodes
@@ -19,6 +20,7 @@ executing anything.
 |---|---|
 | `create` | The object doesn't exist live. |
 | `update` | It exists and the desired form differs. |
+| `delete` | It exists live but is no longer in the flow (prune candidate) — apply will prompt before deleting. |
 | `none` | Live already matches desired. |
 | `known-after-apply` | The desired form can't be computed yet (depends on an unresolved action output, e.g. a digest that `image-build` will produce). |
 
@@ -75,7 +77,7 @@ Plan and apply probe the cluster for a small subset of sections
 Findings render after the summary as a `warnings:` block:
 
 ```
-summary: 3 will-run, 1 create
+summary: 1 create
 warnings:
   warning: networking: flow creates Ingress objects but the cluster has no IngressClass — install an ingress controller first
 ```
@@ -116,7 +118,7 @@ When a plan contains **deletes** (pruned objects or replaced resources),
 `apply` asks for confirmation first:
 
 ```
-Plan contains 2 delete(s). Apply? [y/N]:
+plan deletes 2 object(s); apply these changes? [y/N]
 ```
 
 `--yes` skips the prompt (CI; `--auto-approve` is its hidden alias). A

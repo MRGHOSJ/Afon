@@ -87,12 +87,18 @@ release v7: succeeded (manual, started 23h ago)
   ok 2
 ```
 
-Exit code 0 when live matches the record, non-zero on divergence — CI
-friendly. Note: the comparison anchors on the **last successful**
-release, so a newer `failed` or `pending` attempt never hides the
-state you actually have — it appears as one extra line
+**Always exits 0** once the comparison runs — divergence appears in the
+output, not the exit code (use `-o json` to gate in CI). Note: the
+comparison anchors on the **last successful** release, so a newer
+`failed` or `pending` attempt never hides the state you actually have —
+it appears as one extra line
 (`newest attempt v8: failed (see "afon history")`). Pass `--latest`
 to anchor on the newest record instead.
+
+> Record commands (`history` / `status` / `rollback`) need
+> `--driver k8s --context <ctx>` — the default `fake` driver has no
+> release records and refuses with
+> `release records require the k8s driver`.
 
 ## `rollback`
 

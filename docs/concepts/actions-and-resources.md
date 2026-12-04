@@ -31,8 +31,8 @@ own registries):
 | `k8s-apply` | resource | — | for apply/plan against k8s |
 | `fake-object` | resource | — | no (fake driver only) |
 
-Planned but not built: `trivy-scan`, Helm rendering, notify-webhook,
-extension nodes. See the [Roadmap](../ROADMAP.md).
+Not built: `trivy-scan`, Helm rendering, notify-webhook, extension
+nodes — see the [README status table](https://github.com/MRGHOSJ/afon#status).
 
 ## How nodes connect
 

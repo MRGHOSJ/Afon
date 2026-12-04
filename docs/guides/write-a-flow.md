@@ -37,7 +37,7 @@ spec:
 | `apiVersion` | yes | Must be `afon.dev/flow/v1` |
 | `kind` | yes | Must be `Flow` |
 | `metadata.name` | yes | Non-empty; names your release records |
-| `spec.target.context` | no | Overridden by `--context` |
+| `spec.target.context` | k8s: one of flag or this | Must agree with `--context` if both set (mismatch = error); k8s plan/apply require one of them |
 | `spec.target.namespace` | k8s: yes | The single managed namespace |
 | `spec.nodes` | yes | Non-empty list |
 | `nodes[].id` | yes | Letters, digits, `-`, `_` — unique |

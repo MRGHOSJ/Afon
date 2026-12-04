@@ -61,8 +61,9 @@ The profile is the foundation for **pre-flight checks**: `plan` and
 IngressClass. Findings render as the plan's `warnings:` block;
 `--strict` turns them into a refusal (see
 [Plans](plans.md#pre-flight-checks-k8s-driver)). `inspect` stays the
-standalone full-profile command; more checks (schedulable headroom)
-are on the [Roadmap](../ROADMAP.md).
+standalone full-profile command. Schedulable-headroom numbers are
+**shown by `inspect` but not enforced by plan** — that check is not
+built yet (see the [README status table](https://github.com/MRGHOSJ/afon#status)).
 
 ## Read-only contract
 

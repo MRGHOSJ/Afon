@@ -43,8 +43,9 @@ A YAML file (`flow.yaml`) declaring nodes and an optional target.
 Format: [Flow schema](flow-schema.md).
 
 **Headroom**
-Schedulable capacity shown by `inspect` — the pre-flight guarantee that
-your plan fits the cluster.
+Schedulable capacity shown by `inspect` (allocatable minus pod
+requests). Plan does **not** enforce it — no headroom pre-flight check
+exists yet.
 
 **Inventory**
 The list of live objects (identity + owner + content hash) a release
@@ -69,7 +70,7 @@ crash marker; the next run's `Start` promotes a leftover one to `failed`
 
 **Plan** (`afon plan`)
 The read-only diff: what apply would do. Statuses: `will-run`, `cached`,
-`create`, `update`, `none`, `known-after-apply`.
+`file`, `create`, `update`, `delete`, `none`, `known-after-apply`.
 
 **Pod Security Admission (PSA) baseline**
 The security profile Afon's build Jobs and build namespace use — no
@@ -115,6 +116,6 @@ A crashed holder is taken over automatically when its 30s lease expires.
 A node type's behavior version, part of every cache key — bump it and
 that type's caches invalidate once.
 
-**will-run / cached**
-Plan statuses for actions: cache miss (will execute) vs cache hit
-(skipped on apply).
+**will-run / cached / file**
+Plan statuses for actions: cache miss (will execute), cache hit
+(skipped on apply), or a materialized `out:` file written by `render`.

@@ -126,7 +126,7 @@ identity the namespace-scoped role it needs, nothing cluster-wide.
 - No signature verification of images or git commits.
 - No secret redaction in `image-build` build args (don't pass secrets as
   build args — mount them).
-- Extension runtime (third-party nodes) is roadmap — when it lands, its
-  trust model will be documented here.
+- Extension runtime (third-party nodes) does not exist — when it lands,
+  its trust model will be documented here.
 
 Next: [Write a flow](../guides/write-a-flow.md).

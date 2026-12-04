@@ -47,7 +47,7 @@ Rules:
 
 | Path | Written by | Purpose |
 |---|---|---|
-| `.afon/cache/*.json` | `plan` and `apply` | Content-addressed results of action nodes. Written **only after a node succeeds** — a crashed run leaves no entry, which is why the next run redoes the work. |
+| `.afon/cache/*.json` | `apply` | Content-addressed results of action nodes. Written **only after a node succeeds** — a crashed run leaves no entry, which is why the next run redoes the work. `plan` only reads. |
 | `.afon/fake-state.json` | `apply --driver fake` | The fake cluster's object state. |
 
 State directory resolution: `--state-dir` wins, otherwise the **directory
@@ -120,7 +120,7 @@ pkg/build/         pipeline nodes: git-source, image-build, Job runner
 pkg/checks/        pre-flight checks shared by plan and apply
 pkg/probe/         cluster profile probing (inspect)
 pkg/release/       release record model (incl. crash promotion of pending runs)
-docs/              this documentation + design decisions + roadmap
+docs/              this documentation + design decisions
 examples/          placeholder-based example flows (all node types)
 demo/              local demo flows (not part of the docs)
 ```

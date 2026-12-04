@@ -1,11 +1,11 @@
 # Quickstart
 
-Two paths: **Path A** runs entirely on your machine in about a minute
+Two paths: **Path A** runs entirely on your machine in a few minutes
 (no cluster, no network). **Path B** deploys to a local k3d cluster.
 
 ---
 
-## Path A — the engine without a cluster (5 minutes)
+## Path A — the engine without a cluster
 
 The fake driver stores state in a local file. Nothing touches Kubernetes.
 
@@ -36,13 +36,15 @@ afon plan -f examples/fake-driver/flow.yaml
 
 ```
 plan for "fake-driver" (examples/fake-driver/flow.yaml)
-  image          action   will-run
-  obj            resource create
-summary: 1 will-run, 1 create
+  image            action   will-run           key=0cf7a64e0521
+  obj              resource known-after-apply  (config unknown until "image" runs)
+summary: 1 will-run, 1 known-after-apply
 ```
 
-The banner `fake driver: no cluster is touched` appears on stderr — a
-reminder you are on the fake driver.
+`obj` depends on `${image.digest}`, which does not exist until `image`
+runs — so plan cannot diff it yet and says `known-after-apply`, not
+`create`. The banner `fake driver: no cluster is touched` appears on
+stderr — a reminder you are on the fake driver.
 
 ### 4. Apply
 
@@ -52,8 +54,8 @@ afon apply -f examples/fake-driver/flow.yaml
 
 ```
 apply result:
-  image          succeeded
-  obj            created ConfigMap/hello
+  image            succeeded
+  obj              succeeded (created ConfigMap/app-digest)
 ```
 
 State is written to `examples/fake-driver/.afon/fake-state.json`.
@@ -110,11 +112,16 @@ afon plan -f examples/hello-app/flow.yaml --driver k8s --context k3d-dev
 
 ```
 k8s driver: context=k3d-dev namespace=hello-app
+driver: k8s context: k3d-dev namespace: hello-app force: off prune: on
 plan for "hello-app" (examples/hello-app/flow.yaml)
-  app            action   cached
-  deploy         resource create
-summary: 1 cached, 1 create
+  app              action   file    (generated.yaml)
+  deploy           resource create  Deployment/hello
+summary: 1 file, 1 create
 ```
+
+`app` is `file`, not `cached`: its `out: generated.yaml` was written by
+`render`, and plan reads that file as-is (it never re-renders). See
+[Plans](../concepts/plans.md) for every status.
 
 > If the target namespace does not exist yet, `plan` fails fast with
 > `create it before applying` — that is deliberate (plan never creates).
@@ -144,9 +151,14 @@ afon status   -f examples/hello-app/flow.yaml --driver k8s --context k3d-dev
 afon rollback -f examples/hello-app/flow.yaml --driver k8s --context k3d-dev
 ```
 
+> Record commands need `--driver k8s --context <ctx>`. The default
+> `fake` driver has no release records and refuses with
+> `release records require the k8s driver`.
+
 - `history` lists releases newest first (`v1 succeeded`, …).
 - `status` compares live state to the last successful release (and
-  reports a newer failed/pending attempt on one extra line).
+  reports a newer failed/pending attempt on one extra line). It always
+  exits 0 — read the output (or `-o json`) to gate in CI.
 - `rollback` replays the previous release's recorded manifests and records
   itself as a new release (append-only history).
 

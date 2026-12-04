@@ -15,7 +15,7 @@ var (
 
 var rootCmd = &cobra.Command{
 	Use:           "afon",
-	Short:         "afon inspects Kubernetes clusters",
+	Short:         "Afon — plan, apply, and roll back Kubernetes changes from a flow file",
 	SilenceUsage:  true,
 	SilenceErrors: true,
 }

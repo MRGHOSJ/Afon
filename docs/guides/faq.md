@@ -66,9 +66,9 @@ by accident. Swap them for images you control before applying — see
 
 ### Can I use Helm?
 
-Not yet — Helm rendering is on the [Roadmap](../ROADMAP.md) (Phase 5).
-Today: render your chart to YAML and reference it via `k8s-manifests`
-paths, or eject manifests manually.
+Not yet — Helm rendering does not exist. Today: render your chart to
+YAML (`helm template … > extra.yaml`) and reference it via
+`k8s-manifests` paths alongside your other manifests.
 
 ### How do I force a rebuild / fresh run?
 
@@ -115,5 +115,6 @@ just pull the new binary.
 
 ### Where can I see what's planned next?
 
-The [Roadmap](../ROADMAP.md) — phases, "done when" criteria, and what is
-explicitly cut. Design rationale lives in [design decisions](../design.md).
+The [README status table](https://github.com/MRGHOSJ/afon#status) — one
+place marking what is ✅ built and what is 🗓️ not started. Design
+rationale lives in [design decisions](../design.md).

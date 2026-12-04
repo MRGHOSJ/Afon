@@ -28,7 +28,7 @@ func init() {
 func newStatusCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "status",
-		Short: "Compare live cluster state against the latest release record",
+		Short: "Compare live cluster state against the last successful release record",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, stop := notifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer stop()

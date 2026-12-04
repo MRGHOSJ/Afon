@@ -8,8 +8,8 @@
 <h1 align="center">Afon</h1>
 
 <p align="center">
-  <b>A cluster-aware delivery pipeline for Kubernetes and k3s.</b><br>
-  Pluggable engine. Interactive visual UI. Git to verified deployment.
+  <b>Plan, apply, render, and roll back Kubernetes changes from one flow file.</b><br>
+  Local-first CLI with release records. Git to running deployment.
 </p>
 
 <p align="center">
@@ -31,12 +31,12 @@
 
 ---
 
-Afon connects to an existing cluster, maps its active infrastructure, and runs an end-to-end delivery pipeline from git to a verified running deployment.
+Afon is a local-first CLI for Kubernetes delivery: one `flow.yaml` declares your pipeline, `plan` shows the diff without mutating anything, `apply` executes with readiness waits and release records, and `rollback` replays what actually landed.
 
-Instead of rewriting or replacing your favorite infrastructure utilities, Afon provides a unified framework to drop in third-party tooling (security scanners, build engines, GitOps agents), driven by a local CLI and visualized in an interactive web control plane.
+It probes the cluster it points at (permissions, ingress classes, API surface) and warns before anything is applied. A visual UI, plugin runtime, and scanner nodes are **not built yet** — see [Status](#status).
 
 > [!NOTE]
-> **Early, learning project.** `inspect`, the flow engine, the Kubernetes driver and release records with rollback exist today. Pipeline nodes are partial, and the plugin runtime and visual web control plane are still on the roadmap. See [Status](#status).
+> **Early, learning project.** `inspect`, the flow engine, the Kubernetes driver, release records with rollback, and the `git-source` / `image-build` pipeline nodes exist today. The plugin runtime and web UI do not. See [Status](#status).
 
 ## Why Afon
 
@@ -44,10 +44,10 @@ Afon was born out of a desire to deeply understand the internals of Kubernetes d
 
 | Principle | What it means |
 |---|---|
-| **Adapt to the cluster you have** | Most self-hosted deploy platforms expect a blank canvas. Afon probes your live cluster first (ingress, storage, CRDs, permissions) and compiles plans tailored to it. |
-| **Pluggable node ecosystem** | An open framework, not a proprietary one. Plug in tools like **Trivy, ArgoCD, or custom test binaries** through language-agnostic executable/gRPC interfaces. |
-| **Local-first, visual when you want it** | Run everything from your terminal, or type `afon ui` for a single-binary visual canvas that maps your clusters and pipeline graphs in real time. |
-| **Pre-flight guarantees** | Pipelines evaluate real cluster boundaries, such as **scheduling headroom** and RBAC access reviews, and fail safely at `plan` before applying anything invalid. |
+| **Inspect before you change** | `afon inspect` builds a read-only cluster profile (32 permission checks, ingress classes, headroom numbers). `plan` runs two advisory pre-flight checks against the live cluster and warns before `apply`; `--strict` turns those warnings into exit 1. Plan does **not** yet adapt to cluster capacity. |
+| **One flow file, seven node types** | `git-source`, `image-build`, `image-ref`, `fake-object`, `k8s-manifests`, `app-manifests`, `k8s-apply` — registered in the binary, configs validated strictly. No plugin runtime yet. |
+| **Local-first** | Everything runs from your terminal: a fake driver (no cluster, no network) or `--driver k8s` against a real one. No server, no agent, no portal. |
+| **Fail before you mutate** | `plan` is read-only by construction: server-side dry-run diffs, advisory access/ingress warnings, and an explicit delete prompt on `apply` before anything is touched. |
 
 ## Status
 
@@ -56,12 +56,12 @@ Afon was born out of a desire to deeply understand the internals of Kubernetes d
 | `afon inspect` (cluster profiling engine) | ✅ Implemented |
 | `flow.yaml` parser, validation layer and DAG engine | ✅ Implemented (no cluster: `validate`, `plan`, `apply` on a fake driver) |
 | Manifest rendering (`afon render`, `--check`) | ✅ Implemented |
-| Kubernetes driver: SSA plan/apply, owner-scoped prune, readiness waiter, delete prompt, plan header | ✅ Implemented (k3d / kind / k3s) |
-| Release records and health-gated rollback (`history` / `status` / `rollback`) | ✅ Implemented (k8s driver) |
-| Pipeline nodes: `git-source`, `image-build` (kaniko Jobs under PSA baseline) | 🟡 Partial (`trivy-scan` and Helm planned) |
-| Language-agnostic plugin and extension runtime | 🗓️ Planned |
-| Web UI and real-time topology map (`afon ui`) | 🗓️ Planned |
-| Multi-cluster aggregated control plane agent | 🗓️ Planned |
+| Kubernetes driver: SSA plan/apply, owner-scoped prune, readiness waiter, delete prompt, plan header | ✅ Implemented (kind verified in CI; k3d used locally; k3s untested) |
+| Release records and health-gated rollback (`history` / `status` / `rollback`) | ✅ Implemented (k8s driver only — the default `fake` driver has no records) |
+| Pipeline nodes: `git-source`, `image-build` (kaniko Jobs under PSA baseline) | ✅ Implemented (`trivy-scan` and Helm do not exist yet) |
+| Language-agnostic plugin and extension runtime | 🗓️ Not started |
+| Web UI and real-time topology map (`afon ui`) | 🗓️ Not started |
+| Multi-cluster aggregated control plane agent | 🗓️ Not started |
 
 ## Quick start
 
@@ -137,7 +137,7 @@ The flow pipeline runs end to end against a **fake driver**: no Docker, no clust
 
 ```bash
 afon validate -f flow.yaml   # parse + compile: types, references, cycles
-afon plan     -f flow.yaml   # read-only preview: cached/will-run, create/update/none
+afon plan     -f flow.yaml   # read-only preview: cached/file/will-run, create/update/delete/none
 afon apply    -f flow.yaml   # re-plan, then execute; banner confirms no cluster is touched
 ```
 
@@ -149,7 +149,7 @@ afon plan  -f flow.yaml -o json           # machine-readable plan
 
 | Kind | Plan statuses |
 |---|---|
-| Actions | `cached`, `will-run` |
+| Actions | `cached`, `file` (materialized `out:` written by `render`), `will-run` |
 | Resources | `create`, `update`, `delete`, `none`, `known-after-apply` (an upstream action's outputs don't exist yet) |
 
 A plan's `will-run` is an upper bound. Apply reports what actually happened, with a per-node detail: `succeeded (cached)`, `succeeded (created ConfigMap/hello)`, or `succeeded (no changes)`.
@@ -172,7 +172,7 @@ afon apply  -f examples/hello-app/flow.yaml --driver k8s --context k3d-dev
 - **The prompt covers plan-visible deletes only.** A node whose config is unknown until an upstream action runs (`known-after-apply`) can delete objects the prompt never showed. Run `afon render` first — a materialized flow freezes every input before plan, which gives the prompt full coverage and is the recommended shape for destructive changes.
 - **Non-local clusters ask first.** `apply`/`rollback` against a context whose server is neither localhost nor RFC1918 prompt (TTY) or refuse (CI), naming the context and server; pass `--yes`, or trust the context in `~/.afon/trusted-contexts`. `plan` only warns. See [Security model](docs/concepts/security-model.md).
 - **Apply waits for readiness** for Deployment/StatefulSet/DaemonSet rollouts, Job completion, and Pod containers. The default timeout is 5m (`--wait-timeout`); `0` means no deadline (the context bounds it); `--no-wait` skips.
-- **Namespace** comes from `spec.target.namespace` in the flow (required for the k8s driver). `--context` overrides `spec.target.context`. A missing target namespace fails apply unless you pass `--create-namespace` (or `rollback --create-namespace`), which creates it plain (no labels) before writing anything — without the flag the refusal names the `kubectl create namespace` remedy. The build namespace `afon-build` is created on demand when an image-build Job runs, with the PSA baseline labels kaniko needs; existing namespaces are never modified, and plan/validate/status/history never create anything.
+- **Namespace** comes from `spec.target.namespace` in the flow (required for the k8s driver). Set the context with `spec.target.context` **or** `--context`; if both are set they must agree (Afon errors rather than guessing), and for the k8s driver one of them is required — the kubeconfig's current context is never used implicitly. A missing target namespace fails apply unless you pass `--create-namespace` (or `rollback --create-namespace`), which creates it plain (no labels) before writing anything — without the flag the refusal names the `kubectl create namespace` remedy. The build namespace `afon-build` is created on demand when an image-build Job runs, with the PSA baseline labels kaniko needs; existing namespaces are never modified, and plan/validate/status/history never create anything.
 
 <details>
 <summary><b>Output details: plan header and stderr banner</b></summary>
@@ -209,7 +209,7 @@ afon rollback -f flow.yaml --driver k8s --context k3d-dev   # prompt-confirm rep
 
 ## Architecture
 
-> The sections below describe the design direction. Parts of it are still on the roadmap; see [Status](#status).
+> What ships today; see [Status](#status) for what does not.
 
 ### Core engine
 
@@ -217,7 +217,7 @@ afon rollback -f flow.yaml --driver k8s --context k3d-dev   # prompt-confirm rep
 flow.yaml → validate → plan → apply → wait ready → release record → (onFailure: rollback)
               │          │       │
               │          │       └─ concurrent execution via Go DAG channels
-              │          └─ server-side dry-run diffing & headroom confirmation
+              │          └─ server-side dry-run diffing & advisory pre-flight checks
               └─ strict schema checks, input/output validation, and cycle detection
 ```
 
@@ -225,66 +225,44 @@ A **flow** is a collection of modular **nodes** with execution dependencies. Nod
 
 | Node type | Role | Examples |
 |---|---|---|
-| **Action** | Executes commands and produces outputs. Content-addressed: if explicit inputs are unchanged, Afon flags the node `CACHED` and skips it. On a cache miss, `image-build` also probes the registry anonymously — if `<image>:<git-sha>` already carries this build's config label, the Job (and the push) is skipped. | `git-source`, `image-build`, `trivy-scan` |
-| **Resource** | Represents desired cluster state. Diffs against live infrastructure using the API server's native server-side dry-run. | `k8s-apply` |
+| **Action** | Executes commands and produces outputs. Content-addressed: if explicit inputs are unchanged, Afon flags the node `CACHED` and skips it. On a cache miss, `image-build` also probes the registry anonymously — if `<image>:<git-sha>` already carries this build's config label, the Job (and the push) is skipped. | `git-source`, `image-build`, `image-ref` |
+| **Resource** | Represents desired cluster state. Diffs against live infrastructure using the API server's native server-side dry-run. | `k8s-apply`, `fake-object` |
 
 Action outputs feed Resource configuration (for example, matching a container build digest to a manifest), keeping deployments locked to explicit hashes.
 
 ### Flow file (`flow.yaml`)
 
+The example below is [`examples/hello-app/flow.yaml`](examples/hello-app/flow.yaml), unchanged:
+
 ```yaml
 apiVersion: afon.dev/flow/v1
 kind: Flow
 metadata:
-  name: hello-world
+  name: hello-app
 spec:
   target:
-    context: k3d-dev          # target kubeconfig context
-    namespace: hello
+    namespace: hello-app
   nodes:
-    - id: security-scan
-      type: extension/trivy   # pluggable node
+    - id: app
+      type: app-manifests
       config:
-        severity: HIGH,CRITICAL
-
-    - id: image
-      type: image-ref
-      config:
-        ref: docker.io/library/nginx:1.27
-
-    - id: manifests
-      type: k8s-manifests
-      config:
-        paths: [./deploy]
-        images:
-          app: ${image.ref}   # substitute another node's output
-
-    - id: apply
+        name: hello
+        image: registry.example.com/your-org/hello:1.0.0  # placeholder — swap in an image you can pull
+        port: 8080
+        out: generated.yaml
+    - id: deploy
       type: k8s-apply
       config:
-        manifests: ${manifests.rendered}
-        wait: { timeout: 120s }
-      onFailure: rollback     # restore the previous release if this node fails
+        manifests: ${app.rendered}
 ```
-
-### Extensions *(planned)*
-
-Extensions are decoupled, language-agnostic binaries that follow a strict input/output contract. With a unified payload model over gRPC or stdout pipes, you can write your own automation or wire up native tools (like Argo workflows) without changing the Afon compiler.
-
-### Web UI: `afon ui` *(planned)*
-
-`afon ui` boots an embedded web server with a visual view of your deployment lifecycles:
-
-- **DAG visual designer:** drag, drop, and link plugin nodes on a canvas to compile the underlying `flow.yaml`.
-- **Live infrastructure grid:** watch namespaces, pod transitions, and node mapping update in real time over WebSockets.
 
 ## Comparison
 
 | Compared to | The difference |
 |---|---|
 | **Local task engines** (Dagger, Earthly) | Great at container isolation and local builds, but without native cluster awareness, live target validation, or deployment lifecycle tracking. |
-| **GitOps controllers** (ArgoCD, Flux) | These run inside clusters and are heavy to run locally. Afon is lightweight and CLI-first, and can orchestrate apps locally or "eject" native custom resources to your existing GitOps setup. |
-| **Developer platforms** (Backstage, Port) | Instead of a heavy portal, Afon is a single binary that wraps your existing tooling in clean visual feedback. |
+| **GitOps controllers** (ArgoCD, Flux) | These run inside clusters and are heavy to run locally. Afon is lightweight and CLI-first: plan and apply from your machine, with release records you can roll back. |
+| **Developer platforms** (Backstage, Port) | Instead of a heavy portal, Afon is a single binary with a CLI-first workflow — no control plane to run. |
 
 ## License
 

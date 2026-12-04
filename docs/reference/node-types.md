@@ -238,8 +238,8 @@ Mechanics worth knowing:
 | `k8s-apply` | resource | — | yes | never diffed from cache |
 | `fake-object` | resource | — | fake only | never diffed from cache |
 
-Planned (not built): `trivy-scan` (severity threshold, allowlist,
-DB-version/TTL cache dimension), Helm renderer, notify-webhook — see the
-[Roadmap](../ROADMAP.md).
+Not built (see the [README status table](https://github.com/MRGHOSJ/afon#status)):
+`trivy-scan` (severity threshold, allowlist, DB-version/TTL cache
+dimension), Helm renderer, notify-webhook, extension nodes.
 
 Want to add your own? [Node authoring](node-authoring.md).

@@ -35,7 +35,7 @@ to the fields above.
 
 | Field | Type | Notes |
 |---|---|---|
-| `target.context` | string | Kubeconfig context. **`--context` flag wins** when both are set. |
+| `target.context` | string | Kubeconfig context. For the k8s driver, set this **or** pass `--context` — one is required. If both are set they must agree: Afon errors on a mismatch rather than guessing. The kubeconfig's current context is never used implicitly. |
 | `target.namespace` | string | The **one** namespace this flow manages. Required when using `--driver k8s` (the driver refuses flows without it). |
 
 Both are optional for the fake driver (which has no namespaces). Afon

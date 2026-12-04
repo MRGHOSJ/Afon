@@ -22,13 +22,14 @@ it is built.
 
 | Requirement | Why |
 |---|---|
-| A Kubernetes cluster (≥ 1.2x) | Needs **server-side apply** (stable since 1.22) and Pod Security Admission |
+| A Kubernetes cluster (≥ 1.22) | Needs **server-side apply** (stable since 1.22) and Pod Security Admission |
 | [kubectl](https://kubernetes.io/docs/tasks/tools/) | Not required by Afon itself, but essential for debugging and for the manual hints Afon prints |
 | A kubeconfig with a named context | `afon --context <name>` or `spec.target.context` in the flow |
 | Docker (or Rancher Desktop) | Only if you use [k3d](https://k3d.io/) for a local cluster |
 
-Verified against **k3d** locally; kind and k3s are expected to work (same
-API surface). The [Quickstart](quickstart.md) uses k3d.
+**kind is verified in CI** (`scripts/e2e.sh`). k3d is used in local
+development; k3s is untested (same API surface expected to work). The
+[Quickstart](quickstart.md) uses k3d.
 
 ## Network access
 

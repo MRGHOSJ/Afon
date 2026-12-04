@@ -1,25 +1,25 @@
 # Afon
 
-**A cluster-aware delivery pipeline for Kubernetes and k3s.**
-Pluggable engine, local-first CLI, git to verified deployment.
+**Plan, apply, render, and roll back Kubernetes changes from one flow file.**
+Local-first CLI with release records.
 
-Afon connects to an existing cluster, maps its active infrastructure, and
-runs an end-to-end delivery pipeline from a flow file to a verified running
-deployment — with a read-only `plan` in between, always.
+Afon is a local CLI: one `flow.yaml` declares your pipeline, `plan` shows
+the diff without mutating anything, `apply` executes with readiness waits
+and release records, and `rollback` replays what actually landed.
 
 > [!NOTE]
 > **Early, learning project.** `inspect`, the flow engine, the Kubernetes
-> driver, release records with rollback, `git-source` and `image-build`
-> exist today. The plugin runtime and web UI are roadmap items. See the
-> [Roadmap](ROADMAP.md).
+> driver, release records with rollback, and the `git-source` /
+> `image-build` pipeline nodes exist today. The plugin runtime and web UI
+> do not — see the [README status table](../README.md#status).
 
 ## 60 seconds, no cluster
 
 ```bash
 afon validate -f examples/fake-driver/flow.yaml   # parse + compile
-afon plan    -f examples/fake-driver/flow.yaml    # fake driver: shows will-run / create
+afon plan    -f examples/fake-driver/flow.yaml    # cold: will-run + known-after-apply
 afon apply   -f examples/fake-driver/flow.yaml    # runs against local fake state
-afon plan    -f examples/fake-driver/flow.yaml    # now cached / no changes
+afon plan    -f examples/fake-driver/flow.yaml    # warm: cached + none
 ```
 
 ## Where to go next
@@ -42,7 +42,6 @@ concepts/          the mental model: how Afon thinks about delivery
 guides/            how-to: author flows, recipes, local dev, troubleshooting
 reference/         lookup: CLI, schema, node types, release records, glossary
 design.md          design decisions and their history (kaniko pivot, PSA, …)
-ROADMAP.md         what is built, what is planned, and the phase plan
 ```
 
 ## Viewing these docs locally
